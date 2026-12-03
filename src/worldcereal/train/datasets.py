@@ -473,6 +473,11 @@ def _spatial_bins_from_latlon(
     return np.char.add(np.char.add(lat_str, "_"), lon_str)
 
 
+# Optional column a caller may add to the training frame to place a row in a
+# different H3 bin than its coordinates imply. Absent by default.
+SPATIAL_BIN_OVERRIDE_COLUMN = "spatial_bin_override"
+
+
 def _spatial_bins_from_h3(
     latitudes: pd.Series, longitudes: pd.Series, resolution: int
 ) -> np.ndarray:
@@ -535,6 +540,27 @@ def _spatial_bins_from_h3(
         for lat, lon in zip(lat_array, lon_array)
     ]
     return np.asarray(cells, dtype=object).astype(str)
+
+
+def _pool_class_weights(
+    weights: np.ndarray,
+    labels: np.ndarray,
+    bins: Optional[np.ndarray],
+    classes: Optional[Sequence[str]],
+    rows: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """Give *classes* one shared weight per bin: the group keeps its balanced share, its members their natural proportions."""
+    if not classes or not len(weights):
+        return weights
+    sel = np.isin(labels, list(classes))
+    if rows is not None:
+        sel &= rows
+    if not sel.any():
+        return weights
+    keys = bins[sel] if bins is not None else np.zeros(int(sel.sum()))
+    pooled = weights.copy()
+    pooled[sel] = pd.Series(weights[sel]).groupby(keys).transform("mean").to_numpy()
+    return pooled
 
 
 def _get_per_bin_class_weights(
@@ -1039,6 +1065,8 @@ class WorldCerealDataset(Dataset):
         augment: bool = False,
         masking_config: Optional[SensorMaskingConfig] = None,
         disable_latlon: bool = False,
+        perturb_latlon_range: float = 0.0,
+        snap_latlon_step: float = 0.0,
         min_season_coverage: float = 1.0,
         remove_samples_without_s1_s2: bool = False,
     ):
@@ -1100,6 +1128,14 @@ class WorldCerealDataset(Dataset):
         self.augment = augment
         self.masking_config = masking_config
         self.disable_latlon = disable_latlon
+        if perturb_latlon_range < 0.0:
+            raise ValueError(
+                f"perturb_latlon_range must be >= 0; got {perturb_latlon_range}"
+            )
+        if snap_latlon_step < 0.0:
+            raise ValueError(f"snap_latlon_step must be >= 0; got {snap_latlon_step}")
+        self.perturb_latlon_range = perturb_latlon_range
+        self.snap_latlon_step = snap_latlon_step
         if not (0.0 < min_season_coverage <= 1.0):
             raise ValueError(
                 f"min_season_coverage must be in (0, 1]; got {min_season_coverage}"
@@ -1422,13 +1458,58 @@ class WorldCerealDataset(Dataset):
             axis=1,
         )
 
+    def _transform_latlon(self, latlon: np.ndarray, rng=None) -> np.ndarray:
+        """Apply the lat/lon regime to the model input: snapping and/or jitter.
+
+        Both are done here rather than baked into the parquet, so one dataset of real
+        coordinates serves every regime:
+
+        ``snap_latlon_step > 0``
+            Quantise to the centres of a grid of that size, ``floor(x/s)*s + s/2``.
+        ``perturb_latlon_range > 0``
+            Jitter uniformly within +-range degrees.
+
+        With both set, the point is snapped to its node and then jittered around it.
+
+        **Both are training-only**, gated on ``augment``. Inference has no snap or jitter option
+        and always supplies the true coordinate, so validation and test must see the true
+        coordinate too - otherwise they measure a regime that never occurs in production and
+        hide whatever the coarsened position costs. Scoring a snap-trained model against real
+        coordinates is the whole point of the comparison.
+
+        Only the model input is moved. H3 spatial bins and the season calendar are derived from
+        the dataframe upstream, so the sampler's bins and the season windows always come from
+        the true position whatever the regime.
+        """
+        out = latlon
+        if not self.augment:
+            return latlon
+        if self.snap_latlon_step > 0.0:
+            s = self.snap_latlon_step
+            # float64 for the floor: in float32 a coordinate a hair under a multiple of the
+            # step rounds up and lands in the next bin. Measured against a pre-snapped parquet
+            # this changed 11 rows in 3.1M, all within 1e-5 degrees of a bin edge, but there is
+            # no reason to carry the ambiguity.
+            out = (np.floor(out.astype(np.float64) / s) * s + s / 2.0).astype(latlon.dtype)
+        if self.perturb_latlon_range > 0.0:
+            draw = (rng or np.random).uniform
+            noise = draw(-self.perturb_latlon_range, self.perturb_latlon_range, out.shape)
+            out = out + noise.astype(latlon.dtype)
+        if out is latlon:
+            return latlon
+        out[..., 0] = np.clip(out[..., 0], -90.0, 90.0)
+        out[..., 1] = (out[..., 1] + 180.0) % 360.0 - 180.0
+        return out
+
     def get_inputs(self, row_d: Dict, timestep_positions: List[int]) -> dict:
         # Get latlons which need to have spatial dims
         latlon = None
         if not self.disable_latlon:
-            latlon = np.reshape(
-                np.array([row_d["lat"], row_d["lon"]], dtype=np.float32),
-                (1, 1, 2),
+            latlon = self._transform_latlon(
+                np.reshape(
+                    np.array([row_d["lat"], row_d["lon"]], dtype=np.float32),
+                    (1, 1, 2),
+                )
             )
 
         # Get timestamps belonging to each timestep
@@ -2808,7 +2889,7 @@ class WorldCerealLabelledDataset(WorldCerealDataset):
         meteo_full = meteo_win.reshape(B, 1, 1, T, len(METEO_BANDS)).copy()
         dem_full = c["dem"][rows].reshape(B, 1, 1, len(DEM_BANDS)).copy()
         latlon_full = (
-            c["latlon"][rows].reshape(B, 1, 1, 2).copy()
+            self._transform_latlon(c["latlon"][rows].reshape(B, 1, 1, 2).copy(), rng)
             if c["latlon"] is not None
             else None
         )
@@ -3087,6 +3168,8 @@ class WorldCerealLabelledDataset(WorldCerealDataset):
         h3_resolution: int = 2,
         tasks: Sequence[str] = ("landcover", "croptype"),
         task_ratios: Optional[Mapping[str, float]] = None,
+        class_balancing_exclude: Optional[Sequence[str]] = None,
+        class_balancing_exclude_regions: Optional[Sequence[str]] = None,
     ) -> "SeasonalTaskBatchSampler":
         """Build a task-configurable seasonal batch sampler.
 
@@ -3115,6 +3198,8 @@ class WorldCerealLabelledDataset(WorldCerealDataset):
             h3_resolution=h3_resolution,
             tasks=tasks,
             task_ratios=task_ratios,
+            class_balancing_exclude=class_balancing_exclude,
+            class_balancing_exclude_regions=class_balancing_exclude_regions,
         )
 
 
@@ -3299,6 +3384,8 @@ class SeasonalTaskBatchSampler(Sampler):
         h3_resolution: int = 2,
         tasks: Optional[Sequence[str]] = None,
         task_ratios: Optional[Mapping[str, float]] = None,
+        class_balancing_exclude: Optional[Sequence[str]] = None,
+        class_balancing_exclude_regions: Optional[Sequence[str]] = None,
     ) -> None:
         import math
 
@@ -3366,6 +3453,31 @@ class SeasonalTaskBatchSampler(Sampler):
             elif spatial_bin_size_degrees is not None:
                 spatial_bins = _spatial_bins_from_latlon(
                     dataframe["lat"], dataframe["lon"], spatial_bin_size_degrees
+                )
+
+        # Optional per-row bin override, used to place a duplicated rare-class
+        # row in a neighbouring cell for BALANCING ONLY while its lat/lon stay
+        # truthful, so the encoder is never fed a location where the
+        # observation did not happen. Deliberately narrow: it applies only to
+        # H3 bins (the override carries H3 cell strings, which are meaningless
+        # in the degree-grid bin space), only to rows whose value is non-null,
+        # and only when the column is present. A dataframe without the column
+        # -- every run before 2026-10-15 and every run that does not opt in --
+        # takes no different code path at all.
+        if (
+            spatial_bins is not None
+            and bin_type == "h3"
+            and SPATIAL_BIN_OVERRIDE_COLUMN in dataframe.columns
+        ):
+            override = dataframe[SPATIAL_BIN_OVERRIDE_COLUMN]
+            mask = override.notna().to_numpy()
+            if mask.any():
+                spatial_bins = spatial_bins.copy()
+                spatial_bins[mask] = override[mask].astype(str).to_numpy()
+                logger.info(
+                    f"spatial bin override applied to {int(mask.sum()):,}/"
+                    f"{len(spatial_bins):,} rows via "
+                    f"'{SPATIAL_BIN_OVERRIDE_COLUMN}'"
                 )
 
         # ---- Class weights: source controlled by class_balancing_scope ----
@@ -3452,6 +3564,33 @@ class SeasonalTaskBatchSampler(Sampler):
                 )
                 if has_ct_pool
                 else np.array([], dtype=np.float64)
+            )
+
+        # ---- Optional classes exempt from class balancing (pooled per bin) ----
+        if class_balancing_exclude:
+            _pool_bins = spatial_bins if class_balancing_scope == "per_bin" else None
+            # Optionally pool only rows from the given regions.
+            _pool_rows = (
+                dataframe[region_column]
+                .astype(str)
+                .isin(class_balancing_exclude_regions)
+                .to_numpy()
+                if class_balancing_exclude_regions
+                else None
+            )
+            lc_class_arr = _pool_class_weights(
+                lc_class_arr, lc_labels, _pool_bins, class_balancing_exclude, _pool_rows
+            )
+            ct_class_arr = _pool_class_weights(
+                ct_class_arr,
+                ct_labels,
+                _pool_bins[ct_real_indices] if _pool_bins is not None else None,
+                class_balancing_exclude,
+                _pool_rows[ct_real_indices] if _pool_rows is not None else None,
+            )
+            logger.info(
+                f"Class balancing pooled per bin for: {sorted(class_balancing_exclude)}"
+                f" (regions: {class_balancing_exclude_regions or 'all'})"
             )
 
         # ---- Optional class weight multipliers (per-class or per-region) ----
@@ -3679,6 +3818,8 @@ class WorldCerealTrainingDataset(WorldCerealDataset):
         augment: bool = False,
         masking_config: Optional[SensorMaskingConfig] = None,
         disable_latlon: bool = False,
+        perturb_latlon_range: float = 0.0,
+        snap_latlon_step: float = 0.0,
         repeats: int = 1,
         season_ids: Optional[Sequence[str]] = None,
         season_windows: Optional[Mapping[str, Tuple[Any, Any]]] = None,
@@ -3698,6 +3839,8 @@ class WorldCerealTrainingDataset(WorldCerealDataset):
             augment=augment,
             masking_config=masking_config,
             disable_latlon=disable_latlon,
+            perturb_latlon_range=perturb_latlon_range,
+            snap_latlon_step=snap_latlon_step,
             min_season_coverage=min_season_coverage,
             remove_samples_without_s1_s2=remove_samples_without_s1_s2,
         )
