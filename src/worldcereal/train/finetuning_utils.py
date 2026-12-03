@@ -1290,6 +1290,8 @@ def prepare_training_datasets(
     train_masking_config: Optional[SensorMaskingConfig] = None,
     eval_masking_config: Optional[SensorMaskingConfig] = None,
     disable_latlon: bool = False,
+    perturb_latlon_range: float = 0.0,
+    snap_latlon_step: float = 0.0,
     label_jitter=0,
     label_window=0,
     train_min_season_coverage: float = 0.5,
@@ -1396,6 +1398,10 @@ def prepare_training_datasets(
         augment=augment,
         masking_config=train_masking_config,
         disable_latlon=disable_latlon,
+        # both knobs are train-only: val/test pass augment=False and the dataset gates on it,
+        # so they always see the true coordinate, which is what inference supplies
+        perturb_latlon_range=perturb_latlon_range,
+        snap_latlon_step=snap_latlon_step,
         label_jitter=label_jitter,
         label_window=label_window,
         min_season_coverage=train_min_season_coverage,
@@ -2874,9 +2880,15 @@ def run_finetuning(
             best_ct_f1 = cur_ct_f1
             best_mean_f1 = cur_mean_f1
             best_regional_mean_f1 = cur_regional_mean_f1
-            if cur_lc_regional_f1 is not None:
+            # A single-region run has no regional breakdown, so the selection metric
+            # falls back to the global macro F1; store the value it compared against.
+            if _effective_metric == "lc_regional_f1":
+                best_lc_regional_f1 = _cur
+            elif cur_lc_regional_f1 is not None:
                 best_lc_regional_f1 = cur_lc_regional_f1
-            if cur_ct_regional_f1 is not None:
+            if _effective_metric == "ct_regional_f1":
+                best_ct_regional_f1 = _cur
+            elif cur_ct_regional_f1 is not None:
                 best_ct_regional_f1 = cur_ct_regional_f1
             epochs_since_improvement = 0
             if _effective_metric == "lc_f1":
