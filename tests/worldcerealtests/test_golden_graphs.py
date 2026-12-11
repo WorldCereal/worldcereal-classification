@@ -18,8 +18,6 @@ import geojson
 import openeo
 import pandas as pd
 import pytest
-from openeo_gfmap import BoundingBoxExtent, FetchType, TemporalContext
-from openeo_gfmap.backend import Backend, BackendContext
 
 import worldcereal.extract.patch_meteo as patch_meteo
 import worldcereal.extract.patch_s1 as patch_s1
@@ -42,10 +40,14 @@ CDSE_URL = "https://openeo.dataspace.copernicus.eu"
 VITO_URL = "https://openeo.vito.be"
 FAKE_ARTIFACT_URL = "https://example.com/golden/geometries.parquet"
 
-BBOX = BoundingBoxExtent(
-    west=631000, south=5650000, east=632000, north=5651000, epsg=32631
-)
-TEMPORAL = TemporalContext("2021-01-01", "2021-12-31")
+BBOX = {
+    "west": 631000,
+    "south": 5650000,
+    "east": 632000,
+    "north": 5651000,
+    "crs": "EPSG:32631",
+}
+TEMPORAL = ["2021-01-01", "2021-12-31"]
 
 POINTS = geojson.FeatureCollection(
     [
@@ -108,7 +110,7 @@ def capture_jobs(monkeypatch):
 
 def _row(**fields) -> pd.Series:
     base = {
-        "backend_name": Backend.CDSE.value,
+        "backend_name": "CDSE",
         "start_date": "2021-01-01",
         "end_date": "2021-12-31",
         "s2_tile": "31UFS",
@@ -179,7 +181,7 @@ def test_embeddings_graph(cdse):
 @pytest.mark.parametrize(
     "name, kwargs",
     [
-        ("point_fetch", {"fetch_type": FetchType.POINT, "s1_orbit_state": "ASCENDING"}),
+        ("point_fetch", {"s1_orbit_state": "ASCENDING"}),
         ("s1_disabled", {"disable_s1": True}),
         ("s2_disabled", {"disable_s2": True, "s1_orbit_state": "ASCENDING"}),
         (
@@ -194,7 +196,6 @@ def test_embeddings_graph(cdse):
 def test_preprocessed_inputs_variants(cdse, name, kwargs):
     cube = preprocessing.worldcereal_preprocessed_inputs(
         connection=cdse,
-        backend_context=BackendContext(Backend.CDSE),
         spatial_extent=BBOX,
         temporal_extent=TEMPORAL,
         **kwargs,

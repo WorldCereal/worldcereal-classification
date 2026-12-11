@@ -2,7 +2,7 @@ import glob
 import importlib.resources
 import json
 from pathlib import Path
-from typing import Dict, List, Literal, Optional, Tuple, Union, cast
+from typing import Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
 
 import duckdb
 import geopandas as gpd
@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import requests
 from loguru import logger
-from openeo_gfmap import TemporalContext
 from prometheo.utils import DEFAULT_SEED
 from shapely import wkt
 from shapely.geometry import Polygon
@@ -748,11 +747,11 @@ def get_best_valid_time(
 
 def process_extractions_df(
     df_raw: Union[pd.DataFrame, gpd.GeoDataFrame],
-    processing_period: TemporalContext = None,
+    processing_period: Optional[Sequence[str]] = None,
     freq: Literal["month", "dekad"] = "month",
     valid_time_buffer: int = 0,
     *,
-    season_window: Optional[TemporalContext] = None,
+    season_window: Optional[Sequence[str]] = None,
 ) -> Union[pd.DataFrame, gpd.GeoDataFrame]:
     """
     Process a dataframe of extracted samples to align with a specified temporal context and frequency.
@@ -766,8 +765,8 @@ def process_extractions_df(
     df_raw : Union[pd.DataFrame, gpd.GeoDataFrame]
         Raw dataframe or geodataframe containing extracted samples with at least 'valid_time'
         and 'timestamp' columns.
-    processing_period : TemporalContext, optional
-        User-defined temporal context to align samples with. If provided, samples that do not fit
+    processing_period : Sequence[str], optional
+        User-defined ``[start_date, end_date]`` to align samples with. If provided, samples that do not fit
         within this temporal extent will be removed. Default is None (no temporal filtering).
     freq : Literal["month", "dekad"], default "month"
         Frequency alias for time series processing. Currently only "month" and "dekad" are supported.
@@ -822,7 +821,9 @@ def process_extractions_df(
         logger.info("Aligning the samples with the user-defined temporal extent ...")
 
         # get the middle of the user-defined temporal extent
-        start_date, end_date = processing_period.to_datetime()
+        start_date, end_date = (
+            pd.Timestamp(d).to_pydatetime() for d in processing_period
+        )
 
         # define num_timesteps based on frequency
         if freq == "month":
@@ -926,7 +927,9 @@ def process_extractions_df(
         df_processed["valid_time"] = df_processed["valid_time"].dt.strftime("%Y-%m-%d")
 
     if season_window is not None:
-        season_start, season_end = season_window.to_datetime()
+        season_start, season_end = (
+            pd.Timestamp(d).to_pydatetime() for d in season_window
+        )
         window = season_window_from_dates(season_start, season_end)
 
         valid_times = pd.to_datetime(df_processed["valid_time"], errors="coerce")

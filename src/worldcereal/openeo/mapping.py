@@ -26,7 +26,6 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import openeo
 from openeo import DataCube
-from openeo_gfmap import TemporalContext
 
 from worldcereal.openeo.inference import (
     _resolve_effective_season_ids,
@@ -162,14 +161,14 @@ def _reduce_temporal_mean(cube: DataCube) -> DataCube:
 
 def _filename_prefix(
     product: WorldCerealProductType | str,
-    temporal: TemporalContext,
+    temporal: Sequence[str],
     raw: bool = False,
 ) -> str:
     stem = (
         product.value if isinstance(product, WorldCerealProductType) else str(product)
     )
     suffix = "-raw" if raw else ""
-    return f"{stem}{suffix}_{temporal.start_date}_{temporal.end_date}"
+    return f"{stem}{suffix}_{temporal[0]}_{temporal[1]}"
 
 
 def _save_result(cube: DataCube, prefix: str) -> DataCube:
@@ -337,7 +336,7 @@ def _save_optional_result(
 
 def _cropland_map(
     inputs: DataCube,
-    temporal_extent: TemporalContext,
+    temporal_extent: Sequence[str],
     workflow_context: Mapping[str, Any],
 ) -> List[DataCube]:
     """Produce cropland product bands using the configured seasonal workflow."""
@@ -415,7 +414,7 @@ def _cropland_map(
 
 def _croptype_map(
     inputs: DataCube,
-    temporal_extent: TemporalContext,
+    temporal_extent: Sequence[str],
     workflow_context: Mapping[str, Any],
 ) -> List[DataCube]:
     """Produce per-season crop-type products alongside a dedicated cropland product."""
@@ -572,7 +571,7 @@ def _croptype_map(
 
 def _embeddings_map(
     inputs: DataCube,
-    temporal_extent: TemporalContext,  # temporal extent unused but kept for signature consistency
+    temporal_extent: Sequence[str],  # temporal extent unused but kept for signature consistency
     embeddings_parameters: EmbeddingsParameters,
     scale_uint16: bool = True,
 ) -> DataCube:

@@ -8,10 +8,9 @@ select which workflow to run.
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import geopandas as gpd
-from openeo_gfmap import TemporalContext
 from shapely.geometry import box
 
 from worldcereal.job import (
@@ -33,8 +32,8 @@ from worldcereal.utils import parse_job_options_from_args
 
 def _parse_season_specifications(
     specs: Dict[str, Any],
-) -> Dict[str, TemporalContext]:
-    season_specifications: Dict[str, TemporalContext] = {}
+) -> Dict[str, List[str]]:
+    season_specifications: Dict[str, List[str]] = {}
     for season_id, window in specs.items():
         if isinstance(window, list) and len(window) == 2:
             start_date, end_date = window
@@ -49,16 +48,13 @@ def _parse_season_specifications(
             raise ValueError(
                 "Season specifications must include both start_date and end_date."
             )
-        season_specifications[season_id] = TemporalContext(
-            start_date=str(start_date),
-            end_date=str(end_date),
-        )
+        season_specifications[season_id] = [str(start_date), str(end_date)]
     return season_specifications
 
 
 def _load_season_specifications(
     args: argparse.Namespace,
-) -> Optional[Dict[str, TemporalContext]]:
+) -> Optional[Dict[str, List[str]]]:
     if not args.season_specifications_json:
         return None
     raw_specs = json.loads(args.season_specifications_json)
@@ -468,10 +464,7 @@ if __name__ == "__main__":
 
     temporal_extent = None
     if args.start_date and args.end_date:
-        temporal_extent = TemporalContext(
-            start_date=args.start_date,
-            end_date=args.end_date,
-        )
+        temporal_extent = [args.start_date, args.end_date]
 
     task = args.task
 

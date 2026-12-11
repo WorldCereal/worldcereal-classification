@@ -1,25 +1,45 @@
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Dict, List, Literal, Optional, Sequence, Union
 
 import pandas as pd
 from geojson import GeoJSON
 from openeo import UDF, Connection, DataCube
-from openeo_gfmap import (
-    Backend,
-    BackendContext,
-    BoundingBoxExtent,
-    FetchType,
-    SpatialContext,
-    TemporalContext,
-)
-from openeo_gfmap.fetching.generic import build_generic_extractor
-from openeo_gfmap.fetching.s1 import build_sentinel1_grd_extractor
-from openeo_gfmap.fetching.s2 import build_sentinel2_l2a_extractor
-from openeo_gfmap.preprocessing.compositing import mean_compositing, median_compositing
-from openeo_gfmap.preprocessing.sar import compress_backscatter_uint16
-from openeo_gfmap.utils.catalogue import UncoveredS1Exception, select_s1_orbitstate_vvvh
+from openeo.processes import array_create, power
 
 from worldcereal.openeo.masking import scl_mask_raw_values
+from worldcereal.openeo.s1_orbit import UncoveredS1Exception, select_s1_orbitstate_vvvh
+
+# Spatial extent: bbox dict {"west", "south", "east", "north", "crs"},
+# GeoJSON object or URL to a GeoJSON/(Geo)Parquet file.
+SpatialExtent = Union[dict, GeoJSON, str]
+# Temporal extent: [start_date, end_date] as "YYYY-MM-DD" strings.
+TemporalExtent = Sequence[str]
+
+# Collection band name -> WorldCereal band name
+S2_L2A_BAND_MAPPING = {
+    "B01": "S2-L2A-B01",
+    "B02": "S2-L2A-B02",
+    "B03": "S2-L2A-B03",
+    "B04": "S2-L2A-B04",
+    "B05": "S2-L2A-B05",
+    "B06": "S2-L2A-B06",
+    "B07": "S2-L2A-B07",
+    "B08": "S2-L2A-B08",
+    "B8A": "S2-L2A-B8A",
+    "B09": "S2-L2A-B09",
+    "B11": "S2-L2A-B11",
+    "B12": "S2-L2A-B12",
+    "AOT": "S2-L2A-AOT",
+    "SCL": "S2-L2A-SCL",
+    "SNW": "S2-L2A-SNW",
+}
+S1_GRD_BAND_MAPPING = {
+    "VH": "S1-SIGMA0-VH",
+    "HH": "S1-SIGMA0-HH",
+    "HV": "S1-SIGMA0-HV",
+    "VV": "S1-SIGMA0-VV",
+}
+COPERNICUS_30_BAND_MAPPING = {"DEM": "COP-DEM"}
 
 WORLDCEREAL_S2_BANDS = [
     "S2-L2A-B02",
@@ -55,8 +75,35 @@ class InvalidTemporalContextError(Exception):
     pass
 
 
+def _to_collection_bands(bands: List[str], mapping: Dict[str, str]) -> List[str]:
+    reverse = {v: k for k, v in mapping.items()}
+    return [reverse[band] for band in bands]
+
+
+def _rename_to_worldcereal_bands(cube: DataCube, mapping: Dict[str, str]) -> DataCube:
+    """Rename the collection bands present in the cube to WorldCereal band names."""
+    mapping = {k: v for k, v in mapping.items() if k in cube.metadata.band_names}
+    return cube.rename_labels(
+        dimension="bands", target=list(mapping.values()), source=list(mapping.keys())
+    )
+
+
+def compress_backscatter_uint16(cube: DataCube) -> DataCube:
+    """Convert two-band (VH, VV) backscatter power values to dB, scaled to uint16."""
+    cube = cube.apply_dimension(
+        dimension="bands",
+        process=lambda x: array_create(
+            [
+                power(base=10, p=(10.0 * x[0].log(base=10) + 83.0) / 20.0),
+                power(base=10, p=(10.0 * x[1].log(base=10) + 83.0) / 20.0),
+            ]
+        ),
+    )
+    return cube.linear_scale_range(1, 65534, 1, 65534)
+
+
 def spatially_filter_cube(
-    connection: Connection, cube: DataCube, spatial_extent: Optional[SpatialContext]
+    connection: Connection, cube: DataCube, spatial_extent: Optional[SpatialExtent]
 ) -> DataCube:
     """
     Apply spatial filtering to a data cube based on the given spatial extent.
@@ -68,8 +115,8 @@ def spatially_filter_cube(
         The connection object used to interact with the openEO backend.
     cube : DataCube
         The input data cube to be spatially filtered.
-    spatial_extent : Optional[SpatialContext]
-        The spatial extent used for filtering the data cube. It can be a BoundingBoxExtent,
+    spatial_extent : Optional[SpatialExtent]
+        The spatial extent used for filtering the data cube. It can be a bbox dict,
         a GeoJSON object, or a URL to a GeoJSON or Parquet file. If set to `None`,
         no spatial filtering will be applied.
 
@@ -77,17 +124,11 @@ def spatially_filter_cube(
     -------
     DataCube
         The spatially filtered data cube.
-
-    Raises
-    ------
-    ValueError
-        If the spatial_extent parameter is not of type BoundingBoxExtent, GeoJSON, or str.
-
     """
-    if isinstance(spatial_extent, BoundingBoxExtent):
-        cube = cube.filter_bbox(dict(spatial_extent))
-    elif isinstance(spatial_extent, GeoJSON):
+    if isinstance(spatial_extent, GeoJSON):
         cube = cube.filter_spatial(spatial_extent)
+    elif isinstance(spatial_extent, dict):
+        cube = cube.filter_bbox(spatial_extent)
     elif isinstance(spatial_extent, str):
         geometry = connection.load_url(
             spatial_extent,
@@ -103,19 +144,16 @@ def spatially_filter_cube(
 
 
 def select_best_s1_orbit_direction(
-    backend_context: BackendContext,
-    spatial_extent: SpatialContext,
-    temporal_extent: TemporalContext,
+    spatial_extent: SpatialExtent,
+    temporal_extent: TemporalExtent,
 ) -> str:
     """Selects the best Sentinel-1 orbit direction based on the given spatio-temporal context.
 
     Parameters
     ----------
-    backend_context : BackendContext
-        The backend context for accessing the data.
-    spatial_extent : SpatialContext
-        The spatial extent of the data.
-    temporal_extent : TemporalContext
+    spatial_extent : SpatialExtent
+        The spatial extent of the data (bbox dict or GeoJSON FeatureCollection).
+    temporal_extent : TemporalExtent
         The temporal extent of the data.
 
     Returns
@@ -124,9 +162,7 @@ def select_best_s1_orbit_direction(
         The selected orbit direction (either "ASCENDING" or "DESCENDING").
     """
     try:
-        orbit_direction = select_s1_orbitstate_vvvh(
-            backend_context, spatial_extent, temporal_extent
-        )
+        orbit_direction = select_s1_orbitstate_vvvh(spatial_extent, temporal_extent)
     except UncoveredS1Exception as exc:
         orbit_direction = "ASCENDING"
         print(
@@ -139,11 +175,8 @@ def select_best_s1_orbit_direction(
 
 def raw_datacube_S2(
     connection: Connection,
-    backend_context: BackendContext,
-    temporal_extent: TemporalContext,
+    temporal_extent: TemporalExtent,
     bands: List[str],
-    fetch_type: FetchType,
-    spatial_extent: Optional[SpatialContext] = None,
     filter_tile: Optional[str] = None,
     distance_to_cloud_flag: Optional[bool] = True,
     additional_masks_flag: Optional[bool] = True,
@@ -154,7 +187,7 @@ def raw_datacube_S2(
         "mask_scl_dilation", "mask_scl_raw_values"
     ] = "mask_scl_dilation",
 ) -> DataCube:
-    """Extract Sentinel-2 datacube from OpenEO using GFMAP routines.
+    """Extract Sentinel-2 L2A datacube, resampled to 10m and cast to uint16.
     Raw data is extracted with no cloud masking applied by default (can be
     enabled by setting `apply_mask=True`). In additional to the raw band values
     a cloud-mask computed from the dilation of the SCL layer, as well as a
@@ -164,17 +197,10 @@ def raw_datacube_S2(
     ----------
     connection : Connection
         OpenEO connection instance.
-    backend_context : BackendContext
-        GFMAP Backend context to use for extraction.
-    temporal_extent : TemporalContext
-        Temporal context to extract data from.
+    temporal_extent : TemporalExtent
+        [start_date, end_date] to extract data from.
     bands : List[str]
-        List of Sentinel-2 bands to extract.
-    fetch_type : FetchType
-        GFMAP Fetch type to use for extraction.
-    spatial_extent : Optional[SpatialContext], optional
-        Spatial context to extract data from, can be a GFMAP BoundingBoxExtent,
-        a GeoJSON dict or an URL to a publicly accessible GeoParquet file.
+        List of Sentinel-2 bands to extract (WorldCereal names, e.g. `S2-L2A-B02`).
     filter_tile : Optional[str], optional
         Filter by tile ID, by default disabled. This forces the process to only
         one tile ID from the Sentinel-2 collection.
@@ -198,19 +224,10 @@ def raw_datacube_S2(
     if filter_tile:
         scl_cube_properties["grid:code"] = lambda val: val == filter_tile
 
-    # Create the job to extract S2
-    extraction_parameters: dict[str, Any] = {
-        "target_resolution": 10,
-        "target_crs": target_epsg,
-        "load_collection": {
-            "eo:cloud_cover": lambda val: val <= 95.0,
-        },
-    }
-
     scl_cube = connection.load_collection(
         collection_id="SENTINEL2_L2A",
         bands=["SCL"],
-        temporal_extent=[temporal_extent.start_date, temporal_extent.end_date],
+        temporal_extent=list(temporal_extent),
         properties=scl_cube_properties,
     )
 
@@ -259,25 +276,28 @@ def raw_datacube_S2(
 
         additional_masks = scl_mask.merge_cubes(distance_to_cloud)
 
-    if additional_masks_flag:
-        extraction_parameters["pre_merge"] = additional_masks
-
+    s2_properties = {"eo:cloud_cover": lambda val: val <= 95.0}
     if filter_tile:
-        extraction_parameters["load_collection"]["grid:code"] = (
-            lambda val: val == filter_tile
-        )
+        s2_properties["grid:code"] = lambda val: val == filter_tile
 
+    s2_cube = connection.load_collection(
+        collection_id="SENTINEL2_L2A",
+        spatial_extent=None,
+        temporal_extent=list(temporal_extent),
+        bands=_to_collection_bands(bands, S2_L2A_BAND_MAPPING),
+        properties=s2_properties,
+    )
     if tile_size is not None:
-        extraction_parameters["update_arguments"] = {
-            "featureflags": {"tilesize": tile_size}
-        }
+        s2_cube.result_node().update_arguments(featureflags={"tilesize": tile_size})
 
-    s2_cube = build_sentinel2_l2a_extractor(
-        backend_context,
-        bands=bands,
-        fetch_type=fetch_type,
-        **extraction_parameters,
-    ).get_cube(connection, None, temporal_extent)
+    if additional_masks_flag:
+        s2_cube = s2_cube.merge_cubes(additional_masks)
+
+    s2_cube = s2_cube.resample_spatial(
+        resolution=10, projection=target_epsg, method="near"
+    )
+    s2_cube = _rename_to_worldcereal_bands(s2_cube, S2_L2A_BAND_MAPPING)
+    s2_cube = s2_cube.linear_scale_range(0, 65534, 0, 65534)
 
     if apply_mask_flag:
         s2_cube = s2_cube.mask(scl_mask)
@@ -287,33 +307,23 @@ def raw_datacube_S2(
 
 def raw_datacube_S1(
     connection: Connection,
-    backend_context: BackendContext,
-    temporal_extent: TemporalContext,
+    temporal_extent: TemporalExtent,
     bands: List[str],
-    fetch_type: FetchType,
-    spatial_extent: Optional[SpatialContext] = None,
     target_resolution: float = 20.0,
     orbit_direction: Optional[str] = None,
     tile_size: Optional[int] = None,
     target_epsg: Optional[int] = None,
 ) -> DataCube:
-    """Extract Sentinel-1 datacube from OpenEO using GFMAP routines.
+    """Extract Sentinel-1 GRD sigma0 backscatter datacube.
 
     Parameters
     ----------
     connection : Connection
         OpenEO connection instance.
-    backend_context : BackendContext
-        GFMAP Backend context to use for extraction.
-    temporal_extent : TemporalContext
-        Temporal context to extract data from.
+    temporal_extent : TemporalExtent
+        [start_date, end_date] to extract data from.
     bands : List[str]
-        List of Sentinel-1 bands to extract.
-    fetch_type : FetchType
-        GFMAP Fetch type to use for extraction.
-    spatial_extent : Optional[SpatialContext], optional
-        Spatial context to extract data from, can be a GFMAP BoundingBoxExtent,
-        a GeoJSON dict or an URL to a publicly accessible GeoParquet file.
+        List of Sentinel-1 bands to extract (WorldCereal names, e.g. `S1-SIGMA0-VV`).
     target_resolution : float, optional
         Target resolution to resample the data to, by default 20.0.
     orbit_direction : Optional[str], optional
@@ -321,52 +331,44 @@ def raw_datacube_S1(
     target_epsg : Optional[int], optional
         Target EPSG to resample the data to, by default None.
     """
-    extractor_parameters: Dict[str, Any] = {
-        "target_resolution": target_resolution,
-        "target_crs": target_epsg,
-    }
-
+    properties = {}
     if orbit_direction is not None:
-        extractor_parameters["load_collection"] = {
-            "sat:orbit_state": lambda orbit: orbit == orbit_direction,
-            "polarisation": lambda pol: pol == "VV&VH",
-        }
-    else:
-        extractor_parameters["load_collection"] = {
-            "polarisation": lambda pol: pol == "VV&VH",
-        }
+        properties["sat:orbit_state"] = lambda orbit: orbit == orbit_direction
+    properties["polarisation"] = lambda pol: pol == "VV&VH"
 
+    s1_cube = connection.load_collection(
+        collection_id="SENTINEL1_GRD",
+        spatial_extent=None,
+        temporal_extent=list(temporal_extent),
+        bands=_to_collection_bands(bands, S1_GRD_BAND_MAPPING),
+        properties=properties,
+    )
     if tile_size is not None:
-        extractor_parameters["update_arguments"] = {
-            "featureflags": {"tilesize": tile_size}
-        }
+        s1_cube.result_node().update_arguments(featureflags={"tilesize": tile_size})
 
-    s1_cube = build_sentinel1_grd_extractor(
-        backend_context, bands=bands, fetch_type=fetch_type, **extractor_parameters
-    ).get_cube(connection, None, temporal_extent)
-
-    return s1_cube
+    s1_cube = s1_cube.sar_backscatter(
+        elevation_model="COPERNICUS_30",
+        coefficient="sigma0-ellipsoid",
+        local_incidence_angle=False,
+    )
+    s1_cube = s1_cube.resample_spatial(
+        resolution=target_resolution, projection=target_epsg, method="near"
+    )
+    return _rename_to_worldcereal_bands(s1_cube, S1_GRD_BAND_MAPPING)
 
 
 def raw_datacube_DEM(
     connection: Connection,
-    backend_context: BackendContext,
-    fetch_type: FetchType,
     dem_collection: Optional[Dict[str, str]] = None,
     target_epsg: Optional[int] = None,
 ) -> DataCube:
-    """Method to get the DEM datacube from the backend.
-    If running on CDSE backend, the slope is also loaded from the global
-    slope collection and merged with the DEM cube.
+    """Method to get the DEM datacube from the backend, merged with the
+    slope loaded from the global slope collection.
 
     Parameters
     ----------
     connection : Connection
         OpenEO connection instance.
-    backend_context : BackendContext
-        GFMAP Backend context to use for extraction.
-    fetch_type : FetchType
-        GFMAP Fetch type to use for extraction.
     dem_collection : Optional[Dict[str, str]], optional
         Dictionary with `collection_name` and `band_name` keys to specify
         a custom DEM collection to use. By default None, which uses the
@@ -375,7 +377,7 @@ def raw_datacube_DEM(
     Returns
     -------
     DataCube
-        openEO datacube with the DEM data (and slope if available).
+        openEO datacube with the DEM and slope data.
     """
     if dem_collection is None:
         dem_collection = {"collection_name": "COPERNICUS_30", "band_name": "COP-DEM"}
@@ -384,65 +386,50 @@ def raw_datacube_DEM(
             "collection_name" in dem_collection and "band_name" in dem_collection
         ), "custom `dem_collection` must have 'collection_name' and 'band_name' keys."
 
-    extractor = build_generic_extractor(
-        backend_context=backend_context,
-        bands=[dem_collection["band_name"]],
-        fetch_type=fetch_type,
-        collection_name=dem_collection["collection_name"],
-    )
+    is_cop30 = dem_collection["collection_name"] == "COPERNICUS_30"
+    bands = [dem_collection["band_name"]]
+    if is_cop30:
+        bands = _to_collection_bands(bands, COPERNICUS_30_BAND_MAPPING)
 
-    cube = extractor.get_cube(connection, None, None)
+    cube = connection.load_collection(
+        collection_id=dem_collection["collection_name"],
+        spatial_extent=None,
+        temporal_extent=None,
+        bands=bands,
+        properties={},
+    )
+    if is_cop30:
+        cube = cube.min_time()
+        cube = _rename_to_worldcereal_bands(cube, COPERNICUS_30_BAND_MAPPING)
+
     cube = cube.rename_labels(dimension="bands", target=["elevation"])
     if dem_collection["collection_name"] == "COPERNICUS_90":
         cube = cube.min_time()
 
-    if backend_context.backend in [Backend.CDSE, Backend.CDSE_STAGING]:
-        # On CDSE we can load the slope from a global slope collection
-        slope = connection.load_stac(
-            "https://stac.openeo.vito.be/collections/COPERNICUS30_DEM_SLOPE",
-            bands=["Slope"],
-        ).rename_labels(dimension="bands", target=["slope"])
-        # Client fix for CDSE, the openeo client might be unsynchronized with
-        # the backend.
-        if "t" not in slope.metadata.dimension_names():
-            slope.metadata = slope.metadata.add_dimension("t", "2020-01-01", "temporal")
-        slope = slope.min_time()
+    # Load the slope from a global slope collection
+    slope = connection.load_stac(
+        "https://stac.openeo.vito.be/collections/COPERNICUS30_DEM_SLOPE",
+        bands=["Slope"],
+    ).rename_labels(dimension="bands", target=["slope"])
+    # Client fix for CDSE, the openeo client might be unsynchronized with
+    # the backend.
+    if "t" not in slope.metadata.dimension_names():
+        slope.metadata = slope.metadata.add_dimension("t", "2020-01-01", "temporal")
+    slope = slope.min_time()
 
-        # Ensure slope is in the same projection as DEM, if target_epsg is provided.
-        if target_epsg is not None:
-            slope = slope.resample_spatial(
-                resolution=0, projection=target_epsg
-            )  # resolution=0 leaves resolution unchanged
+    # Ensure slope is in the same projection as DEM, if target_epsg is provided.
+    if target_epsg is not None:
+        slope = slope.resample_spatial(
+            resolution=0, projection=target_epsg
+        )  # resolution=0 leaves resolution unchanged
 
-        # Note that when slope is available we use it as the base cube
-        # to merge DEM with, as it comes at 20m resolution.
-        cube = slope.merge_cubes(cube)
-
-    return cube
-
-
-def raw_datacube_METEO(
-    connection: Connection,
-    backend_context: BackendContext,
-    temporal_extent: TemporalContext,
-    fetch_type: FetchType,
-    spatial_extent: Optional[SpatialContext] = None,
-) -> DataCube:
-    extractor = build_generic_extractor(
-        backend_context=backend_context,
-        bands=["AGERA5-TMEAN", "AGERA5-PRECIP"],
-        fetch_type=fetch_type,
-        collection_name="AGERA5",
-    )
-
-    meteo_cube = extractor.get_cube(connection, None, temporal_extent)
-
-    return meteo_cube
+    # Slope is the base cube to merge DEM with, as it comes at 20m resolution.
+    return slope.merge_cubes(cube)
 
 
 def precomposited_datacube_METEO(
     connection: Connection,
-    temporal_extent: TemporalContext,
+    temporal_extent: TemporalExtent,
     compositing_window: Literal["month", "dekad"] = "month",
 ) -> DataCube:
     """Extract the precipitation and temperature AGERA5 data from a
@@ -454,7 +441,7 @@ def precomposited_datacube_METEO(
         - Only monthly composited data is available.
         - Only two bands are available: precipitation-flux and temperature-mean.
     """
-    temporal_extent = [temporal_extent.start_date, temporal_extent.end_date]
+    temporal_extent = list(temporal_extent)
 
     if compositing_window == "month":
         # Load precomposited monthly meteo data
@@ -481,10 +468,8 @@ def precomposited_datacube_METEO(
 
 def worldcereal_preprocessed_inputs(
     connection: Connection,
-    backend_context: BackendContext,
-    spatial_extent: Union[GeoJSON, BoundingBoxExtent, str],
-    temporal_extent: TemporalContext,
-    fetch_type: Optional[FetchType] = FetchType.TILE,
+    spatial_extent: SpatialExtent,
+    temporal_extent: TemporalExtent,
     disable_s1: bool = False,
     disable_s2: bool = False,
     disable_meteo: bool = False,
@@ -520,15 +505,14 @@ def worldcereal_preprocessed_inputs(
 
     s2_data = None
     if not disable_s2:
-        # Extraction of S2 from GFMAP
+        # Extraction of S2
         s2_data = raw_datacube_S2(
             connection=connection,
-            backend_context=backend_context,
             temporal_extent=temporal_extent,
             bands=WORLDCEREAL_S2_BANDS,
-            fetch_type=fetch_type,
             filter_tile=s2_tile,
-            distance_to_cloud_flag=False if fetch_type == FetchType.POINT else True,
+            # Distance-to-cloud only ends up in the graph with additional masks
+            distance_to_cloud_flag=False,
             additional_masks_flag=False,
             apply_mask_flag=True,
             tile_size=tile_size,
@@ -536,7 +520,9 @@ def worldcereal_preprocessed_inputs(
             optical_mask_method=optical_mask_method,
         )
 
-        s2_data = median_compositing(s2_data, period=compositing_window)
+        s2_data = s2_data.aggregate_temporal_period(
+            period=compositing_window, reducer="median", dimension="t"
+        )
 
         # Cast to uint16
         s2_data = s2_data.linear_scale_range(0, 65534, 0, 65534)
@@ -546,28 +532,24 @@ def worldcereal_preprocessed_inputs(
         # Extraction of the S1 data
         # Decides on the orbit direction from the maximum overlapping area of
         # available products.
-        if s1_orbit_state is None and backend_context.backend in [
-            Backend.CDSE,
-            Backend.CDSE_STAGING,
-            Backend.FED,
-        ]:
+        if s1_orbit_state is None:
             s1_orbit_state = select_best_s1_orbit_direction(
-                backend_context, spatial_extent, temporal_extent
+                spatial_extent, temporal_extent
             )
         s1_data = raw_datacube_S1(
             connection=connection,
-            backend_context=backend_context,
             temporal_extent=temporal_extent,
             bands=WORLDCEREAL_S1_BANDS,
-            fetch_type=fetch_type,
             target_resolution=20.0,  # Compute the backscatter at 20m resolution, then upsample nearest neighbor when merging cubes
-            orbit_direction=s1_orbit_state,  # If None, make the query on the catalogue for the best orbit
+            orbit_direction=s1_orbit_state,
             tile_size=tile_size,
             target_epsg=target_epsg,
         )
 
-        s1_data = mean_compositing(s1_data, period=compositing_window)
-        s1_data = compress_backscatter_uint16(backend_context, s1_data)
+        s1_data = s1_data.aggregate_temporal_period(
+            period=compositing_window, reducer="mean", dimension="t"
+        )
+        s1_data = compress_backscatter_uint16(s1_data)
 
     # Grid onto which DEM/meteo are resampled: prefer S2 (matches historical
     # behaviour), falling back to S1 when S2 is disabled.
@@ -581,8 +563,6 @@ def worldcereal_preprocessed_inputs(
     if not disable_dem:
         dem_data = raw_datacube_DEM(
             connection=connection,
-            backend_context=backend_context,
-            fetch_type=fetch_type,
             dem_collection=dem_collection,
             target_epsg=target_epsg,
         )
@@ -612,7 +592,7 @@ def worldcereal_preprocessed_inputs(
     return data
 
 
-def _validate_temporal_context(temporal_context: TemporalContext) -> None:
+def _validate_temporal_context(temporal_context: TemporalExtent) -> None:
     """validation method to ensure proper specification of temporal context.
     which requires that the start and end date are at the first and last day of a month.
     We also check if the temporal context does not span more than a year which is
@@ -620,8 +600,8 @@ def _validate_temporal_context(temporal_context: TemporalContext) -> None:
 
     Parameters
     ----------
-    temporal_context : TemporalContext
-        temporal context to validate
+    temporal_context : TemporalExtent
+        [start_date, end_date] to validate
 
     Raises
     ------
@@ -631,7 +611,7 @@ def _validate_temporal_context(temporal_context: TemporalContext) -> None:
         one year.
     """
 
-    start_date, end_date = temporal_context.to_datetime()
+    start_date, end_date = (pd.Timestamp(d) for d in temporal_context)
 
     if start_date != start_date.replace(
         day=1
@@ -640,7 +620,7 @@ def _validate_temporal_context(temporal_context: TemporalContext) -> None:
             "WorldCereal uses monthly compositing. For this to work properly, "
             "requested temporal range should start and end at the first and last "
             "day of a month. Instead, got: "
-            f"{temporal_context.start_date} - {temporal_context.end_date}. "
+            f"{temporal_context[0]} - {temporal_context[1]}. "
             "You may use `worldcereal.preprocessing.correct_temporal_context()` "
             "to correct the temporal context."
         )
@@ -650,32 +630,29 @@ def _validate_temporal_context(temporal_context: TemporalContext) -> None:
         error_msg = (
             "WorldCereal currently does not support temporal ranges spanning "
             "more than a year. Got: "
-            f"{temporal_context.start_date} - {temporal_context.end_date}."
+            f"{temporal_context[0]} - {temporal_context[1]}."
         )
         raise InvalidTemporalContextError(error_msg)
 
 
-def correct_temporal_context(temporal_context: TemporalContext) -> TemporalContext:
+def correct_temporal_context(temporal_context: TemporalExtent) -> List[str]:
     """Corrects the temporal context to ensure that the start and end date are
     at the first and last day of a month as required by the WorldCereal processing.
 
     Parameters
     ----------
-    temporal_context : TemporalContext
-        temporal context to correct
+    temporal_context : TemporalExtent
+        [start_date, end_date] to correct
 
     Returns
     -------
-    TemporalContext
-        corrected temporal context
+    List[str]
+        corrected [start_date, end_date]
     """
 
-    start_date, end_date = temporal_context.to_datetime()
+    start_date, end_date = (pd.Timestamp(d) for d in temporal_context)
 
     start_date = start_date.replace(day=1)
     end_date = end_date + pd.offsets.MonthEnd(0)
 
-    return TemporalContext(
-        start_date=start_date.strftime("%Y-%m-%d"),
-        end_date=end_date.strftime("%Y-%m-%d"),
-    )
+    return [start_date.strftime("%Y-%m-%d"), end_date.strftime("%Y-%m-%d")]

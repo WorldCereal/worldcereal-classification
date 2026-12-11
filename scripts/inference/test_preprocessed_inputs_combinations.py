@@ -30,14 +30,7 @@ from typing import List, Set
 
 import xarray as xr
 from loguru import logger
-from openeo_gfmap import (
-    Backend,
-    BackendContext,
-    BoundingBoxExtent,
-    FetchType,
-    TemporalContext,
-)
-from openeo_gfmap.backend import cdse_connection
+import openeo
 
 from worldcereal.openeo.preprocessing import (
     WORLDCEREAL_BANDS,
@@ -47,10 +40,8 @@ from worldcereal.openeo.preprocessing import (
 # -----------------------------------------------------------------------------
 # Defaults: kept intentionally small/short to minimize processing cost.
 # -----------------------------------------------------------------------------
-DEFAULT_SPATIAL_EXTENT = BoundingBoxExtent(
-    west=44.432274, south=51.317362, east=44.462274, north=51.337362, epsg=4326
-)
-DEFAULT_TEMPORAL_EXTENT = TemporalContext("2021-06-01", "2021-07-31")
+DEFAULT_SPATIAL_EXTENT = {"west": 44.432274, "south": 51.317362, "east": 44.462274, "north": 51.337362, "crs": 4326}
+DEFAULT_TEMPORAL_EXTENT = ["2021-06-01", "2021-07-31"]
 DEFAULT_TILE_SIZE = 64
 
 DEFAULT_JOB_OPTIONS = {
@@ -107,25 +98,22 @@ def all_valid_combinations() -> List[Combination]:
 def build_cube(
     combo: Combination,
     connection,
-    backend_context: BackendContext,
-    spatial_extent: BoundingBoxExtent,
-    temporal_extent: TemporalContext,
+    spatial_extent: dict,
+    temporal_extent: List[str],
     tile_size: int,
 ):
     """Build the preprocessed-inputs process graph for a given combination."""
     cube = worldcereal_preprocessed_inputs(
         connection=connection,
-        backend_context=backend_context,
         spatial_extent=spatial_extent,
         temporal_extent=temporal_extent,
-        fetch_type=FetchType.TILE,
         disable_s1=combo.disable_s1,
         disable_s2=combo.disable_s2,
         disable_meteo=combo.disable_meteo,
         disable_dem=combo.disable_dem,
         tile_size=tile_size,
     )
-    return cube.filter_bbox(dict(spatial_extent))
+    return cube.filter_bbox(spatial_extent)
 
 
 def check_bands(nc_path: Path, expected_bands: Set[str]) -> bool:
@@ -148,9 +136,8 @@ def check_bands(nc_path: Path, expected_bands: Set[str]) -> bool:
 def run_combination(
     combo: Combination,
     connection,
-    backend_context: BackendContext,
-    spatial_extent: BoundingBoxExtent,
-    temporal_extent: TemporalContext,
+    spatial_extent: dict,
+    temporal_extent: List[str],
     tile_size: int,
     outdir: Path,
     dry_run: bool,
@@ -160,7 +147,7 @@ def run_combination(
     logger.info(f"Expected bands: {sorted(expected_bands)}")
 
     cube = build_cube(
-        combo, connection, backend_context, spatial_extent, temporal_extent, tile_size
+        combo, connection, spatial_extent, temporal_extent, tile_size
     )
 
     if dry_run:
@@ -204,10 +191,9 @@ if __name__ == "__main__":
     dry_run = False
     outdir.mkdir(parents=True, exist_ok=True)
 
-    backend_context = BackendContext(Backend.CDSE)
     # A connection is needed even for a dry run: it is used to build the
     # process graph (no data is actually fetched/started in dry-run mode).
-    connection = cdse_connection()
+    connection = openeo.connect("openeo.dataspace.copernicus.eu").authenticate_oidc()
 
     combinations = all_valid_combinations()
     logger.info(f"Testing {len(combinations)} valid sensor combinations.")
@@ -218,7 +204,6 @@ if __name__ == "__main__":
             results[combo.name] = run_combination(
                 combo,
                 connection,
-                backend_context,
                 DEFAULT_SPATIAL_EXTENT,
                 DEFAULT_TEMPORAL_EXTENT,
                 tile_size,

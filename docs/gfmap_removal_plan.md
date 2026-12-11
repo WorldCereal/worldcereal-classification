@@ -91,6 +91,21 @@ listed modules. The rest of `tests/worldcerealtests` passes (network-only tests 
 
 **Handoff to phase 2:** list the new public signatures (start of `preprocessing.py` and `job.py`) in the PR body.
 
+**Phase 1 status (done):**
+- Plain values: temporal extent `[start, end]` (str), bbox `{"west","south","east","north","crs"}` (crs int or
+  `"EPSG:xxxx"`). `backend_context` / `fetch_type` parameters are gone; CDSE is assumed
+  (`worldcereal.job.CDSE_BACKEND_URL`). Job manager backend name is `"cdse"`.
+- Also converted (they call the changed APIs): `scripts/udp/make_udp_{type,extent}.py`,
+  `scripts/inference/{run_worldcereal_task_openeo,test_preprocessed_inputs_combinations}.py`.
+- Left for phase 2 (still import gfmap): `extract/{common,utils,patch_s1,patch_s2,patch_meteo,patch_worldcereal,
+  point_worldcereal,patch_to_point_worldcereal}.py`, `utils/production_grid.py` (`load_s2_grid`),
+  `utils/upload.py` (`Backend`, `BACKEND_CONNECTIONS`). `patch_s1`/`patch_worldcereal`/`patch_to_point_worldcereal`
+  should switch to `worldcereal.openeo.s1_orbit`.
+- `tests/worldcerealtests/test_preprocessing.py` still imports `vito_connection` / `TemporalContext` for the
+  `from_patches` tests (phase 2).
+- Left for phase 3: `notebooks/notebook_utils/*` (e.g. `classification_app` uses `TemporalContext`, callers of
+  `utils.map.get_bbox()` now get a dict), `scripts/stac/*`, `scripts/extractions/extract.py`.
+
 ## Phase 2: extraction
 
 **Branch:** `gfmap-removal/phase-2-extraction` from phase 1.

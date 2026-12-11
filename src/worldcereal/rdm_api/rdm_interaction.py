@@ -3,7 +3,7 @@
 import json
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Union
+from typing import Callable, Dict, List, Optional, Sequence, Union
 
 import duckdb
 import geopandas as gpd
@@ -20,7 +20,6 @@ from openeo.rest.auth.oidc import (
     clip,
     create_timer,
 )
-from openeo_gfmap import BoundingBoxExtent, TemporalContext
 from requests.adapters import HTTPAdapter
 from shapely import wkb
 from shapely.geometry import MultiPolygon, Polygon
@@ -208,9 +207,9 @@ class RdmInteraction:
     def get_collections(
         self,
         spatial_extent: Optional[
-            Union[BoundingBoxExtent, Polygon, MultiPolygon]
+            Union[dict, Polygon, MultiPolygon]
         ] = None,
-        temporal_extent: Optional[TemporalContext] = None,
+        temporal_extent: Optional[Sequence[str]] = None,
         include_public: Optional[bool] = True,
         include_private: Optional[bool] = False,
         ewoc_codes: Optional[List[int]] = None,
@@ -220,11 +219,11 @@ class RdmInteraction:
 
         Parameters
         ----------
-        spatial_extent : Optional[Union[BoundingBoxExtent, Polygon, MultiPolygon]], optional
+        spatial_extent : Optional[Union[dict, Polygon, MultiPolygon]], optional
             A user-defined bounding box, or shapely Polygon or MultiPolygon for which all intersecting collections need to be found.
             CRS should be EPSG:4326.
             If None, all available data will be queried, by default None
-        temporal_extent : Optional[TemporalContext], optional
+        temporal_extent : Optional[Sequence[str]], optional
             Temporal extent, defined by start and end date, by default None.
             If None, all available data will be queried.
         include_public: Optional[bool] = True
@@ -252,26 +251,26 @@ class RdmInteraction:
             spatial_extent, MultiPolygon
         ):
             spatial_extent = spatial_extent.bounds
-            spatial_extent = BoundingBoxExtent(
+            spatial_extent = dict(
                 west=spatial_extent[0],
                 south=spatial_extent[1],
                 east=spatial_extent[2],
                 north=spatial_extent[3],
-                epsg=4326,
+                crs=4326,
             )
 
         if spatial_extent is None:
-            spatial_extent = BoundingBoxExtent(
-                west=-180, south=-90, east=180, north=90, epsg=4326
+            spatial_extent = dict(
+                west=-180, south=-90, east=180, north=90, crs=4326
             )
         # check if the geometry is valid
         self.assert_valid_spatial_extent(spatial_extent)
 
-        bbox_str = f"Bbox={spatial_extent.west}&Bbox={spatial_extent.south}&Bbox={spatial_extent.east}&Bbox={spatial_extent.north}"
+        bbox_str = f"Bbox={spatial_extent["west"]}&Bbox={spatial_extent["south"]}&Bbox={spatial_extent["east"]}&Bbox={spatial_extent["north"]}"
 
         # Handle temporal extent
         val_time = (
-            f"&ValidityTime.Start={temporal_extent.start_date}T00%3A00%3A00Z&ValidityTime.End={temporal_extent.end_date}T00%3A00%3A00Z"
+            f"&ValidityTime.Start={temporal_extent[0]}T00%3A00%3A00Z&ValidityTime.End={temporal_extent[1]}T00%3A00%3A00Z"
             if temporal_extent is not None
             else ""
         )
@@ -423,9 +422,9 @@ class RdmInteraction:
     def _setup_sql_query(
         self,
         urls: List[str],
-        spatial_extent: Union[BoundingBoxExtent, Polygon, MultiPolygon],
+        spatial_extent: Union[dict, Polygon, MultiPolygon],
         columns: List[str],
-        temporal_extent: Optional[TemporalContext] = None,
+        temporal_extent: Optional[Sequence[str]] = None,
         ewoc_codes: Optional[List[int]] = None,
         subset: Optional[bool] = False,
         min_quality_lc: int = 0,
@@ -437,11 +436,11 @@ class RdmInteraction:
         ----------
         urls : List[str]
             A list of URLs of the GeoParquet files.
-        spatial_extent : Union[BoundingBoxExtent, Polygon, MultiPolygon]
+        spatial_extent : Union[dict, Polygon, MultiPolygon]
             A user-defined bounding box, or shapely Polygon or MultiPolygon.
         columns :
             A list of column names to extract.
-        temporal_extent : Optional[TemporalContext], optional
+        temporal_extent : Optional[Sequence[str]], optional
             Temporal extent, defined by start and end date, by default None.
             If None, all available data will be queried.
         ewoc_codes: Optional[List[int]] = None
@@ -469,7 +468,7 @@ class RdmInteraction:
         columns_str = ", ".join([c for c in columns if c not in ("ref_id", "geometry")])
 
         optional_temporal = (
-            f"AND valid_time BETWEEN '{temporal_extent.start_date}' AND '{temporal_extent.end_date}'"
+            f"AND valid_time BETWEEN '{temporal_extent[0]}' AND '{temporal_extent[1]}'"
             if temporal_extent is not None
             else ""
         )
@@ -493,14 +492,14 @@ class RdmInteraction:
         self.assert_valid_spatial_extent(spatial_extent)
 
         # Create a shapely polygon from the bounding box
-        if isinstance(spatial_extent, BoundingBoxExtent):
+        if isinstance(spatial_extent, dict):
             geometry = Polygon(
                 [
-                    (spatial_extent.west, spatial_extent.south),
-                    (spatial_extent.east, spatial_extent.south),
-                    (spatial_extent.east, spatial_extent.north),
-                    (spatial_extent.west, spatial_extent.north),
-                    (spatial_extent.west, spatial_extent.south),
+                    (spatial_extent["west"], spatial_extent["south"]),
+                    (spatial_extent["east"], spatial_extent["south"]),
+                    (spatial_extent["east"], spatial_extent["north"]),
+                    (spatial_extent["west"], spatial_extent["north"]),
+                    (spatial_extent["west"], spatial_extent["south"]),
                 ]
             )
         else:
@@ -543,9 +542,9 @@ class RdmInteraction:
         columns: List[str] = RDM_DEFAULT_COLUMNS,
         subset: Optional[bool] = False,
         spatial_extent: Optional[
-            Union[BoundingBoxExtent, Polygon, MultiPolygon]
+            Union[dict, Polygon, MultiPolygon]
         ] = None,
-        temporal_extent: Optional[TemporalContext] = None,
+        temporal_extent: Optional[Sequence[str]] = None,
         ewoc_codes: Optional[List[int]] = None,
         include_public: Optional[bool] = True,
         include_private: Optional[bool] = False,
@@ -567,11 +566,11 @@ class RdmInteraction:
             If True, only download a subset of the samples (for which extract attribute ==1)
             If False, extract all samples.
             Default is False.
-        spatial_extent : Optional[Union[BoundingBoxExtent, Polygon, MultiPolygon]], optional
+        spatial_extent : Optional[Union[dict, Polygon, MultiPolygon]], optional
             A user-defined bounding box or shapely Polygon or MultiPolygon for which all intersecting samples need to be found.
             CRS should be EPSG:4326.
             If None, all available data will be queried, by default None
-        temporal_extent : TemporalContext, optional
+        temporal_extent : Sequence[str], optional
             Temporal extent, defined by start and end date, by default None.
             If None, all available data will be queried.
         ewoc_codes: Optional[List[int]] = None
@@ -621,8 +620,8 @@ class RdmInteraction:
 
         # Ensure we have a valid spatial_extent
         if spatial_extent is None:
-            spatial_extent = BoundingBoxExtent(
-                west=-180, south=-90, east=180, north=90, epsg=4326
+            spatial_extent = dict(
+                west=-180, south=-90, east=180, north=90, crs=4326
             )
 
         # Set up the SQL query
@@ -869,20 +868,20 @@ class RdmInteraction:
         return str(outfile)
 
     def assert_valid_spatial_extent(
-        self, spatial_extent: Union[BoundingBoxExtent, Polygon, MultiPolygon]
+        self, spatial_extent: Union[dict, Polygon, MultiPolygon]
     ) -> None:
-        """Validate that the given spatial extent is in EPSG:4326 and is either a BoundingBoxExtent or shapely Polygon or MultiPolygon.
+        """Validate that the given spatial extent is in EPSG:4326 and is either an openEO bbox dict or shapely Polygon or MultiPolygon.
 
         Parameters
         ----------
-        spatial_extent : Union[BoundingBoxExtent, Polygon, MultiPolygon]
+        spatial_extent : Union[dict, Polygon, MultiPolygon]
             The spatial_extent to check.
 
 
         Raises
         ------
         ValueError
-            If the spatial_extent is not in EPSG:4326 or either a BoundingBoxExtent or shapely Polygon or MultiPolygon
+            If the spatial_extent is not in EPSG:4326 or either an openEO bbox dict or shapely Polygon or MultiPolygon
         """
 
         if isinstance(spatial_extent, BaseGeometry):
@@ -890,27 +889,27 @@ class RdmInteraction:
                 spatial_extent, MultiPolygon
             ):
                 raise ValueError(
-                    "Spatial extent should be either a BoundingBoxExtent or a shapely.geometry.Polygon or shapely.geometry.MultiPolygon."
+                    "Spatial extent should be either an openEO bbox dict or a shapely.geometry.Polygon or shapely.geometry.MultiPolygon."
                 )
 
             spatial_extent = spatial_extent.bounds
-            spatial_extent = BoundingBoxExtent(
+            spatial_extent = dict(
                 west=spatial_extent[0],
                 south=spatial_extent[1],
                 east=spatial_extent[2],
                 north=spatial_extent[3],
-                epsg=4326,
+                crs=4326,
             )
 
-        elif not isinstance(spatial_extent, BoundingBoxExtent):
+        elif not isinstance(spatial_extent, dict):
             raise ValueError(
-                "Spatial extent should be either a BoundingBoxExtent or a shapely.geometry.Polygon or shapely.geometry.MultiPolygon."
+                "Spatial extent should be either an openEO bbox dict or a shapely.geometry.Polygon or shapely.geometry.MultiPolygon."
             )
 
         if (
-            spatial_extent.west < -180
-            or spatial_extent.south < -90
-            or spatial_extent.east > 180
-            or spatial_extent.north > 90
+            spatial_extent["west"] < -180
+            or spatial_extent["south"] < -90
+            or spatial_extent["east"] > 180
+            or spatial_extent["north"] > 90
         ):
             raise ValueError("Invalid spatial_extent. CRS should be EPSG:4326.")

@@ -3,7 +3,6 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from openeo_gfmap import BoundingBoxExtent, TemporalContext
 
 from worldcereal import seasons
 
@@ -95,7 +94,7 @@ def test_fetch_cropcalendar_point_rejects_invalid_values(patched_lookup):
 
 
 def test_fetch_cropcalendar_dekads_extent_returns_medoid(patched_lookup):
-	extent = BoundingBoxExtent(west=20, south=10, east=22, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 22, "north": 11, "crs": 4326}
 
 	assert seasons.fetch_cropcalendar_dekads_extent(["tc-s1"], extent).dekads == {
 		"tc-s1": (30, 60)
@@ -103,7 +102,7 @@ def test_fetch_cropcalendar_dekads_extent_returns_medoid(patched_lookup):
 
 
 def test_fetch_cropcalendar_dekads_extent_handles_dateline(patched_lookup):
-	extent = BoundingBoxExtent(west=179, south=11, east=-179, north=12, epsg=4326)
+	extent = {"west": 179, "south": 11, "east": -179, "north": 12, "crs": 4326}
 
 	assert seasons.fetch_cropcalendar_dekads_extent(["tc-s1"], extent).dekads == {
 		"tc-s1": (36, 66)
@@ -111,9 +110,7 @@ def test_fetch_cropcalendar_dekads_extent_handles_dateline(patched_lookup):
 
 
 def test_fetch_cropcalendar_dekads_extent_falls_back_to_centroid(patched_lookup):
-	extent = BoundingBoxExtent(
-		west=20.5, south=10.5, east=20.75, north=10.75, epsg=4326
-	)
+	extent = {"west": 20.5, "south": 10.5, "east": 20.75, "north": 10.75, "crs": 4326}
 
 	assert seasons.fetch_cropcalendar_dekads_extent(["tc-s1"], extent).dekads == {
 		"tc-s1": (30, 60)
@@ -121,29 +118,27 @@ def test_fetch_cropcalendar_dekads_extent_falls_back_to_centroid(patched_lookup)
 
 
 def test_fetch_cropcalendar_dekads_extent_rejects_distant_centroid(patched_lookup):
-	extent = BoundingBoxExtent(west=30, south=30, east=31, north=31, epsg=4326)
+	extent = {"west": 30, "south": 30, "east": 31, "north": 31, "crs": 4326}
 
 	with pytest.raises(ValueError, match="too far"):
 		seasons.fetch_cropcalendar_dekads_extent(["tc-s1"], extent)
 
 
 def test_fetch_cropcalendar_dekads_extent_requires_a_season(patched_lookup):
-	extent = BoundingBoxExtent(west=20, south=10, east=22, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 22, "north": 11, "crs": 4326}
 
 	with pytest.raises(ValueError, match="At least one season"):
 		seasons.fetch_cropcalendar_dekads_extent([], extent)
 
 
 def test_get_season_dates_for_extent_returns_temporal_context(patched_lookup):
-	extent = BoundingBoxExtent(west=20, south=10, east=22, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 22, "north": 11, "crs": 4326}
 
-	assert seasons.get_season_dates_for_extent(extent, 2024, "tc-s1") == TemporalContext(
-		"2023-11-01", "2024-08-31"
-	)
+	assert seasons.get_season_dates_for_extent(extent, 2024, "tc-s1") == ["2023-11-01", "2024-08-31"]
 
 
 def test_get_season_dates_for_extent_rejects_unknown_season(patched_lookup):
-	extent = BoundingBoxExtent(west=20, south=10, east=22, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 22, "north": 11, "crs": 4326}
 
 	with pytest.raises(ValueError, match="not supported"):
 		seasons.get_season_dates_for_extent(extent, 2024, "tc-unknown")
@@ -175,9 +170,7 @@ def test_season_dekad_to_date_handles_leap_year_and_invalid_mode():
 def test_row_spatial_extent_supports_bbox_schema():
 	row = pd.Series({"xmin": 1, "ymin": 2, "xmax": 3, "ymax": 4, "epsg": 4326})
 
-	assert seasons._row_spatial_extent_from_grid_row(row) == BoundingBoxExtent(
-		west=1, south=2, east=3, north=4, epsg=4326
-	)
+	assert seasons._row_spatial_extent_from_grid_row(row) == {"west": 1, "south": 2, "east": 3, "north": 4, "crs": 4326}
 
 
 def test_row_spatial_extent_rejects_incomplete_schema():
@@ -281,7 +274,7 @@ def two_regime_lookup(monkeypatch):
 
 
 def test_fetch_cropcalendar_dekads_extent_selects_seasons_jointly(two_regime_lookup):
-	extent = BoundingBoxExtent(west=20, south=10, east=24, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 24, "north": 11, "crs": 4326}
 
 	# Taken on its own, season 1 is best represented by the second point ...
 	assert seasons.fetch_cropcalendar_dekads_extent(["tc-s1"], extent).dekads == {
@@ -298,7 +291,7 @@ def test_fetch_cropcalendar_dekads_extent_selects_seasons_jointly(two_regime_loo
 def test_fetch_cropcalendar_dekads_extent_can_reject_heterogeneous_extent(
 	two_regime_lookup,
 ):
-	extent = BoundingBoxExtent(west=20, south=10, east=24, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 24, "north": 11, "crs": 4326}
 
 	with pytest.raises(ValueError, match="heterogeneous"):
 		seasons.fetch_cropcalendar_dekads_extent(
@@ -308,7 +301,7 @@ def test_fetch_cropcalendar_dekads_extent_can_reject_heterogeneous_extent(
 
 def test_fetch_cropcalendar_dekads_extent_drops_nodata_season(two_regime_lookup):
 	two_regime_lookup["s2_sos_dekad"] = 0
-	extent = BoundingBoxExtent(west=20, south=10, east=24, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 24, "north": 11, "crs": 4326}
 
 	assert seasons.fetch_cropcalendar_dekads_extent(["tc-s1", "tc-s2"], extent).dekads == {
 		"tc-s1": (11, 20)
@@ -362,7 +355,7 @@ def test_enrich_production_grid_marks_grouped_heterogeneity(two_regime_lookup):
 
 
 def test_clip_season_windows_to_period_clips_and_drops():
-	period = TemporalContext("2024-03-01", "2025-02-28")
+	period = ["2024-03-01", "2025-02-28"]
 	season_windows = {
 		"tc-s1": ["2023-11-01", "2024-09-30"],
 		"tc-s2": ["2024-04-01", "2024-08-31"],
@@ -400,9 +393,9 @@ def test_consolidate_processing_period_always_spans_twelve_months(
 ):
 	context = seasons.consolidate_processing_period(season_windows)
 
-	assert (context.start_date, context.end_date) == expected
-	start = pd.Timestamp(context.start_date)
-	assert pd.Timestamp(context.end_date) + pd.Timedelta(days=1) == start + pd.DateOffset(
+	assert (context[0], context[1]) == expected
+	start = pd.Timestamp(context[0])
+	assert pd.Timestamp(context[1]) + pd.Timedelta(days=1) == start + pd.DateOffset(
 		years=1
 	)
 
@@ -414,7 +407,7 @@ def test_consolidate_processing_period_requires_season_windows():
 
 def test_fetch_cropcalendar_dekads_extent_filters_nodata(patched_lookup):
 	patched_lookup.loc[(10.25, 20.25), "s1_sos_dekad"] = 0
-	extent = BoundingBoxExtent(west=20, south=10, east=21.5, north=11, epsg=4326)
+	extent = {"west": 20, "south": 10, "east": 21.5, "north": 11, "crs": 4326}
 
 	assert seasons.fetch_cropcalendar_dekads_extent(["tc-s1"], extent).dekads == {
 		"tc-s1": (33, 63)

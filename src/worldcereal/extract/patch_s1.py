@@ -12,14 +12,16 @@ from openeo_gfmap import (
     Backend,
     BackendContext,
     BoundingBoxExtent,
-    FetchType,
     TemporalContext,
 )
-from openeo_gfmap.preprocessing.sar import compress_backscatter_uint16
 from openeo_gfmap.utils.catalogue import s1_area_per_orbitstate_vvvh
 from tqdm import tqdm
 
-from worldcereal.openeo.preprocessing import raw_datacube_S1, spatially_filter_cube
+from worldcereal.openeo.preprocessing import (
+    compress_backscatter_uint16,
+    raw_datacube_S1,
+    spatially_filter_cube,
+)
 from worldcereal.rdm_api.rdm_interaction import RDM_DEFAULT_COLUMNS
 
 from worldcereal.extract.utils import (  # isort: skip
@@ -141,9 +143,7 @@ def create_job_patch_s1(
     S1 patch of 32x32 pixels at 20m spatial resolution."""
 
     # Load the temporal extent
-    start_date = row.start_date
-    end_date = row.end_date
-    temporal_context = TemporalContext(start_date, end_date)
+    temporal_extent = [row.start_date, row.end_date]
 
     # Get the feature collection containing the geometry to the job
     geometry = geojson.loads(row.geometry)
@@ -161,22 +161,15 @@ def create_job_patch_s1(
         backend=provider,
     )
 
-    # Backend name and fetching type
-    backend = Backend(row.backend_name)
-    backend_context = BackendContext(backend)
-
     # Create the job to extract S1
     cube = raw_datacube_S1(
         connection=connection,
-        backend_context=backend_context,
-        spatial_extent=spatial_extent_url,
-        temporal_extent=temporal_context,
+        temporal_extent=temporal_extent,
         bands=["S1-SIGMA0-VV", "S1-SIGMA0-VH"],
-        fetch_type=FetchType.POLYGON,
         target_resolution=20,
         orbit_direction=orbit_state,
     )
-    cube = compress_backscatter_uint16(backend_context, cube)
+    cube = compress_backscatter_uint16(cube)
 
     # Apply spatial filtering
     cube = spatially_filter_cube(connection, cube, spatial_extent_url)

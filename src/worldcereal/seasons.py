@@ -18,7 +18,7 @@ We chose a 3 year scale because for a given target year for map generation, a se
 so we need to be able to represent all three years.
 
 The main function to be used to access the seasonality information is `get_season_dates_for_extent`, 
-which returns a TemporalContext object with the start and end dates of the season for a given extent and year.
+which returns a ``[start_date, end_date]`` list with the start and end dates of the season for a given extent and year.
 
 """
 
@@ -28,6 +28,7 @@ import json
 import math
 from dataclasses import dataclass
 from typing import (
+    Any,
     Callable,
     Dict,
     List,
@@ -42,7 +43,6 @@ from typing import (
 import numpy as np
 import pandas as pd
 from loguru import logger
-from openeo_gfmap import BoundingBoxExtent, TemporalContext
 
 from worldcereal import SUPPORTED_SEASONS
 from worldcereal.data import cropcalendars
@@ -55,6 +55,13 @@ DEFAULT_MAX_DEKAD_DIFFERENCE = 7
 PROCESSING_SEASONS: Tuple[str, ...] = ("tc-s1", "tc-s2")
 PROCESSING_PERIOD_MONTHS = 12
 SEASONALITY_HETEROGENEOUS_COLUMN = "seasonality_heterogeneous"
+
+# openEO-style bbox dict: {"west", "south", "east", "north", "crs"}
+BBox = Dict[str, Any]
+
+
+def _bbox(west: float, south: float, east: float, north: float, crs: Any) -> BBox:
+    return {"west": west, "south": south, "east": east, "north": north, "crs": crs}
 
 
 @dataclass(frozen=True)
@@ -118,16 +125,17 @@ def resolve_cropcalendar_columns(
     )
 
 
-def _extent_to_wgs84_bounds(extent: BoundingBoxExtent) -> Tuple[float, float, float, float]:
+def _extent_to_wgs84_bounds(extent: BBox) -> Tuple[float, float, float, float]:
     """Return extent bounds in EPSG:4326 as (west, south, east, north)."""
 
     west, south, east, north = (
-        float(extent.west),
-        float(extent.south),
-        float(extent.east),
-        float(extent.north),
+        float(extent["west"]),
+        float(extent["south"]),
+        float(extent["east"]),
+        float(extent["north"]),
     )
-    epsg = int(getattr(extent, "epsg", 4326))
+    crs = extent.get("crs", 4326)
+    epsg = int(crs.split(":")[-1]) if isinstance(crs, str) else int(crs)
     if epsg == 4326:
         return west, south, east, north
 
@@ -209,7 +217,7 @@ def _lookup_row_for_point(
         return table.iloc[best_idx]
 
 
-def _in_extent_lookup_rows(extent: BoundingBoxExtent) -> pd.DataFrame:
+def _in_extent_lookup_rows(extent: BBox) -> pd.DataFrame:
     """Return all lookup rows whose cell center falls inside the extent."""
 
     west, south, east, north = _extent_to_wgs84_bounds(extent)
@@ -497,7 +505,7 @@ def _check_extent_homogeneity(
 
 def fetch_cropcalendar_dekads_extent(
     season_ids: Sequence[str],
-    extent: BoundingBoxExtent,
+    extent: BBox,
     *,
     fallback_to_nearest: bool = True,
     max_fallback_distance_degrees: float = DEFAULT_MAX_FALLBACK_DISTANCE_DEGREES,
@@ -605,7 +613,7 @@ def _any_season_valid(
     )
 
 
-def _extent_centroid(extent: BoundingBoxExtent) -> Tuple[float, float]:
+def _extent_centroid(extent: BBox) -> Tuple[float, float]:
     """Centroid of an extent in EPSG:4326, handling dateline-crossing bounds."""
 
     west, south, east, north = _extent_to_wgs84_bounds(extent)
@@ -618,14 +626,14 @@ def _extent_centroid(extent: BoundingBoxExtent) -> Tuple[float, float]:
 
 
 def get_seasons_for_extent(
-    extent: BoundingBoxExtent,
+    extent: BBox,
     year: int,
     seasons: Sequence[str] = PROCESSING_SEASONS,
     *,
     max_dekad_difference: int = DEFAULT_MAX_DEKAD_DIFFERENCE,
     max_fallback_distance_degrees: float = DEFAULT_MAX_FALLBACK_DISTANCE_DEGREES,
     on_heterogeneity: Literal["warn", "raise"] = "warn",
-) -> Tuple[Dict[str, TemporalContext], bool]:
+) -> Tuple[Dict[str, List[str]], bool]:
     """Retrieve season windows and heterogeneity metadata for an extent.
 
     All returned seasons originate from the same lookup point, so the resulting
@@ -633,7 +641,7 @@ def get_seasons_for_extent(
     mix of seasons taken from different seasonality regimes.
 
     Args:
-        extent (BoundingBoxExtent): extent for which to infer dates
+        extent (BBox): extent for which to infer dates
         year (int): target year
         seasons (Sequence[str]): season identifiers to infer
         max_dekad_difference (int): maximum dekad spread inside the extent before
@@ -646,7 +654,7 @@ def get_seasons_for_extent(
             the extent is too heterogeneous while ``on_heterogeneity="raise"``.
 
     Returns:
-        Tuple[Dict[str, TemporalContext], bool]: inferred temporal ranges and
+        Tuple[Dict[str, List[str]], bool]: inferred temporal ranges and
         whether the extent exceeded the configured dekad-difference threshold.
     """
 
@@ -664,26 +672,26 @@ def get_seasons_for_extent(
     )
 
     contexts = {
-        season: TemporalContext(
+        season: [
             season_dekad_to_date(sos, target_year=year, mode="first").strftime(
                 "%Y-%m-%d"
             ),
             season_dekad_to_date(eos, target_year=year, mode="last").strftime(
                 "%Y-%m-%d"
             ),
-        )
+        ]
         for season, (sos, eos) in seasonality.dekads.items()
     }
     return contexts, seasonality.heterogeneous
 
 
 def get_season_dates_for_extent(
-    extent: BoundingBoxExtent,
+    extent: BBox,
     year: int,
     season: str = "tc-annual",
     max_dekad_difference: int = DEFAULT_MAX_DEKAD_DIFFERENCE,
     max_fallback_distance_degrees: float = DEFAULT_MAX_FALLBACK_DISTANCE_DEGREES,
-) -> TemporalContext:
+) -> List[str]:
     """Function to retrieve seasonality for a specific year based on WorldCereal
     crop calendars for a given extent and season.
 
@@ -694,7 +702,7 @@ def get_season_dates_for_extent(
     More explanation on the concept of "dekads" can be found at the top of this file.
 
     Args:
-        extent (BoundingBoxExtent): extent for which to infer dates
+        extent (BBox): extent for which to infer dates
         year (int): target year
         season (str): season identifier for which to infer dates. Defaults to `tc-annual`
         max_dekad_difference (int): maximum difference in seasonality for all pixels
@@ -704,7 +712,7 @@ def get_season_dates_for_extent(
         ValueError: invalid season specified or no valid crop calendar found
 
     Returns:
-        TemporalContext: inferred temporal range
+        List[str]: inferred ``[start_date, end_date]``
     """
 
     contexts, _ = get_seasons_for_extent(
@@ -717,8 +725,8 @@ def get_season_dates_for_extent(
     return contexts[season]
 
 
-def _row_spatial_extent_from_grid_row(row: pd.Series) -> BoundingBoxExtent:
-    """Build a BoundingBoxExtent from a production-grid row.
+def _row_spatial_extent_from_grid_row(row: pd.Series) -> BBox:
+    """Build a bbox dict from a production-grid row.
 
     Supported row schemas (in this order):
     1) ``geometry_utm_wkt`` + ``epsg_utm``
@@ -738,7 +746,7 @@ def _row_spatial_extent_from_grid_row(row: pd.Series) -> BoundingBoxExtent:
                 "Row contains 'geometry_utm_wkt' but no valid 'epsg_utm'."
             )
         geom = shapely_wkt.loads(str(row["geometry_utm_wkt"]))
-        return BoundingBoxExtent(*geom.bounds, epsg=int(row["epsg_utm"]))
+        return _bbox(*geom.bounds, crs=int(row["epsg_utm"]))
 
     bbox_cols = {"xmin", "ymin", "xmax", "ymax"}
     if bbox_cols.issubset(set(row.index)):
@@ -747,12 +755,12 @@ def _row_spatial_extent_from_grid_row(row: pd.Series) -> BoundingBoxExtent:
             raise ValueError(
                 "Row has xmin/ymin/xmax/ymax but no valid epsg_utm/epsg column."
             )
-        return BoundingBoxExtent(
+        return _bbox(
             west=float(row["xmin"]),
             south=float(row["ymin"]),
             east=float(row["xmax"]),
             north=float(row["ymax"]),
-            epsg=int(epsg),
+            crs=int(epsg),
         )
 
     if "geometry" in row and pd.notna(row.get("geometry")):
@@ -760,7 +768,7 @@ def _row_spatial_extent_from_grid_row(row: pd.Series) -> BoundingBoxExtent:
         if epsg is None or pd.isna(epsg):
             raise ValueError("Row has 'geometry' but no valid epsg_utm/epsg column.")
         geom = row["geometry"]
-        return BoundingBoxExtent(*geom.bounds, epsg=int(epsg))
+        return _bbox(*geom.bounds, crs=int(epsg))
 
     raise ValueError(
         "Cannot infer spatial extent from row. Expected one of: "
@@ -794,7 +802,7 @@ def consolidate_processing_period(
     season_windows: Mapping[str, Sequence[str]],
     *,
     period_months: int = PROCESSING_PERIOD_MONTHS,
-) -> TemporalContext:
+) -> List[str]:
     """Derive a processing period of exactly `period_months` from season windows.
 
     The period is anchored on the union of all provided season windows, so start
@@ -814,7 +822,7 @@ def consolidate_processing_period(
         period_months: required length of the processing period, in months.
 
     Returns:
-        TemporalContext: consolidated processing period.
+        List[str]: consolidated ``[start_date, end_date]``.
     """
 
     if not season_windows:
@@ -839,15 +847,15 @@ def consolidate_processing_period(
         first_month = last_month - period_months + 1
     last_month = first_month + period_months - 1
 
-    return TemporalContext(
+    return [
         _month_start_date(first_month).strftime("%Y-%m-%d"),
         _month_end_date(last_month).strftime("%Y-%m-%d"),
-    )
+    ]
 
 
 def clip_season_windows_to_period(
     season_windows: Mapping[str, Sequence[str]],
-    processing_period: TemporalContext,
+    processing_period: Sequence[str],
 ) -> dict:
     """Clip season windows to `processing_period` so no season sticks out of it.
 
@@ -863,8 +871,8 @@ def clip_season_windows_to_period(
         dict: clipped season windows, keyed by season id.
     """
 
-    period_first = _month_index(processing_period.start_date)
-    period_last = _month_index(processing_period.end_date)
+    period_first = _month_index(processing_period[0])
+    period_last = _month_index(processing_period[1])
 
     clipped = {}
     for season_id, (start, end) in season_windows.items():
@@ -873,7 +881,7 @@ def clip_season_windows_to_period(
         if first > last:
             logger.warning(
                 f"Season '{season_id}' ({start} - {end}) lies fully outside the "
-                f"processing period {processing_period.start_date} - {processing_period.end_date} "
+                f"processing period {processing_period[0]} - {processing_period[1]} "
                 "and is dropped."
             )
             continue
@@ -897,7 +905,7 @@ def enrich_production_grid_from_crop_calendars(
     *,
     get_seasons: bool = True,
     grouping_column: Optional[str] = None,
-    extent_resolver: Optional[Callable[[pd.Series], BoundingBoxExtent]] = None,
+    extent_resolver: Optional[Callable[[pd.Series], BBox]] = None,
     seasons: Sequence[str] = PROCESSING_SEASONS,
     period_months: int = PROCESSING_PERIOD_MONTHS,
     max_dekad_difference: int = DEFAULT_MAX_DEKAD_DIFFERENCE,
@@ -953,12 +961,12 @@ def enrich_production_grid_from_crop_calendars(
     for _, group in groups:
         extents = [resolver(row) for _, row in group.iterrows()]
         bounds = [_extent_to_wgs84_bounds(extent) for extent in extents]
-        extent = BoundingBoxExtent(
+        extent = _bbox(
             west=min(bound[0] for bound in bounds),
             south=min(bound[1] for bound in bounds),
             east=max(bound[2] for bound in bounds),
             north=max(bound[3] for bound in bounds),
-            epsg=4326,
+            crs=4326,
         )
 
         season_contexts, is_heterogeneous = get_seasons_for_extent(
@@ -970,15 +978,15 @@ def enrich_production_grid_from_crop_calendars(
         )
         result.loc[group.index, SEASONALITY_HETEROGENEOUS_COLUMN] = is_heterogeneous
         season_windows = {
-            season: [context.start_date, context.end_date]
+            season: list(context)
             for season, context in season_contexts.items()
         }
 
         processing_ctx = consolidate_processing_period(
             season_windows, period_months=period_months
         )
-        result.loc[group.index, "start_date"] = processing_ctx.start_date
-        result.loc[group.index, "end_date"] = processing_ctx.end_date
+        result.loc[group.index, "start_date"] = processing_ctx[0]
+        result.loc[group.index, "end_date"] = processing_ctx[1]
 
         if not get_seasons:
             continue

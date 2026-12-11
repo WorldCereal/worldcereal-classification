@@ -2,7 +2,6 @@ from unittest.mock import patch
 
 import geopandas as gpd
 import pytest
-from openeo_gfmap import BoundingBoxExtent, TemporalContext
 from shapely import Point
 
 from worldcereal.rdm_api.rdm_interaction import RdmCollection, RdmInteraction
@@ -10,12 +9,12 @@ from worldcereal.rdm_api.rdm_interaction import RdmCollection, RdmInteraction
 
 @pytest.fixture
 def sample_bbox():
-    return BoundingBoxExtent(west=0, east=1, north=1, south=0)
+    return {"west": 0, "south": 0, "east": 1, "north": 1, "crs": 4326}
 
 
 @pytest.fixture
 def sample_temporal_extent():
-    return TemporalContext(start_date="2021-01-01", end_date="2021-12-31")
+    return ["2021-01-01", "2021-12-31"]
 
 
 class TestRdmInteraction:
@@ -45,8 +44,8 @@ class TestRdmInteraction:
 
         assert ref_ids == ["Foo", "Bar"]
 
-        bbox_str = f"Bbox={sample_bbox.west}&Bbox={sample_bbox.south}&Bbox={sample_bbox.east}&Bbox={sample_bbox.north}"
-        temporal = f"&ValidityTime.Start={sample_temporal_extent.start_date}T00%3A00%3A00Z&ValidityTime.End={sample_temporal_extent.end_date}T00%3A00%3A00Z"
+        bbox_str = f"Bbox={sample_bbox['west']}&Bbox={sample_bbox['south']}&Bbox={sample_bbox['east']}&Bbox={sample_bbox['north']}"
+        temporal = f"&ValidityTime.Start={sample_temporal_extent[0]}T00%3A00%3A00Z&ValidityTime.End={sample_temporal_extent[1]}T00%3A00%3A00Z"
         expected_url = (
             f"{interaction.RDM_ENDPOINT}/collections/search?{bbox_str}{temporal}"
         )

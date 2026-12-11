@@ -16,7 +16,7 @@ import openeo
 import pandas as pd
 import pystac
 from loguru import logger
-from openeo_gfmap import Backend, BackendContext, FetchType, TemporalContext
+from openeo_gfmap import Backend
 from pandas.core.dtypes.dtypes import CategoricalDtype
 from tqdm import tqdm
 
@@ -185,16 +185,12 @@ def create_job_point_worldcereal(
     """Creates an OpenEO BatchJob from the given row information."""
 
     # Load the temporal and spatial extent
-    temporal_extent = TemporalContext(row.start_date, row.end_date)
+    temporal_extent = [row.start_date, row.end_date]
 
     # Get the feature collection containing the geometry to the job
     geometry = geojson.loads(row.geometry)
     assert isinstance(geometry, geojson.FeatureCollection)
     assert len(geometry.features) > 0, "No geometries with the extract flag found"
-
-    # Backend name and fetching type
-    backend = Backend(row.backend_name)
-    backend_context = BackendContext(backend)
 
     # Try to get s2 tile ID to filter the collection
     if "s2_tile" in row:
@@ -205,10 +201,8 @@ def create_job_point_worldcereal(
 
     inputs = worldcereal_preprocessed_inputs(
         connection=connection,
-        backend_context=backend_context,
         spatial_extent=geometry,
         temporal_extent=temporal_extent,
-        fetch_type=FetchType.POINT,
         validate_temporal_context=False,
         s2_tile=s2_tile,
     )

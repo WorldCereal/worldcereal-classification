@@ -8,7 +8,7 @@ import geojson
 import geopandas as gpd
 import openeo
 import pandas as pd
-from openeo_gfmap import Backend, BackendContext, FetchType, TemporalContext
+from openeo_gfmap import Backend
 from openeo_gfmap.manager import _log
 from tqdm import tqdm
 
@@ -95,9 +95,7 @@ def create_job_patch_s2(
     connection_provider,
     job_options: Optional[Dict[str, Union[str, int]]] = None,
 ) -> gpd.GeoDataFrame:
-    start_date = row.start_date
-    end_date = row.end_date
-    temporal_context = TemporalContext(start_date, end_date)
+    temporal_extent = [row.start_date, row.end_date]
 
     # Get the feature collection containing the geometry to the job
     geometry = geojson.loads(row.geometry)
@@ -115,10 +113,6 @@ def create_job_patch_s2(
         collection="SENTINEL2",
         backend=provider,
     )
-
-    # Backend name and fetching type
-    backend = Backend(row.backend_name)
-    backend_context = BackendContext(backend)
 
     # Get the h3index to use in the tile
     s2_tile = row.s2_tile
@@ -142,11 +136,8 @@ def create_job_patch_s2(
 
     cube = raw_datacube_S2(
         connection,
-        backend_context,
-        temporal_context,
+        temporal_extent,
         bands_to_download,
-        FetchType.POLYGON,
-        spatial_extent=spatial_extent_url,
         filter_tile=s2_tile,
         apply_mask_flag=False,
         additional_masks_flag=True,

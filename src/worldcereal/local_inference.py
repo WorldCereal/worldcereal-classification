@@ -83,8 +83,8 @@ def _parse_season_arg(season):
     """Extract (start_date_str, end_date_str) from various season representations.
 
     Accepts:
-    - A ``TemporalContext``-like object with ``.start_date`` / ``.end_date``
     - A ``(start_str, end_str)`` tuple or list
+    - An object with ``.start_date`` / ``.end_date``
     - A ``dict`` with keys ``start_date`` and ``end_date``
     """
     if hasattr(season, "start_date") and hasattr(season, "end_date"):
@@ -95,7 +95,7 @@ def _parse_season_arg(season):
         return str(season["start_date"]), str(season["end_date"])
     raise TypeError(
         f"Cannot interpret season argument of type {type(season).__name__}. "
-        "Expected a TemporalContext, a (start, end) tuple, or a dict."
+        "Expected a (start, end) tuple/list, or a dict."
     )
 
 
@@ -196,12 +196,11 @@ def subset_ds_temporally(
     ----------
     ds : xarray.Dataset
         The input dataset containing a time dimension ``t`` to be subset.
-    season : TemporalContext | tuple[str, str] | dict
+    season : Sequence[str] | dict
         Season specification.  Accepted forms:
 
-        * A ``TemporalContext`` (or any object with ``.start_date`` /
-          ``.end_date`` string attributes).
-        * A ``(start_date_str, end_date_str)`` tuple.
+        * A ``(start_date_str, end_date_str)`` tuple or list.
+        * Any object with ``.start_date`` / ``.end_date`` string attributes.
         * A ``dict`` with keys ``"start_date"`` and ``"end_date"``.
     min_coverage : float, optional
         Minimum fraction of the ``max_timesteps`` composite slots that must

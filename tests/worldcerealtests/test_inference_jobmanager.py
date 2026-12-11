@@ -6,7 +6,6 @@ import pandas as pd
 from openeo import Connection, DataCube
 from openeo.internal.graph_building import PGNode
 from openeo.metadata import CollectionMetadata
-from openeo_gfmap import Backend, BackendContext, BoundingBoxExtent, TemporalContext
 from shapely import wkt as shapely_wkt
 from shapely.geometry import box
 
@@ -128,9 +127,8 @@ def test_run_largescale_inference_with_geodataframe(tmp_path: Path):
         manager = WorldCerealJobManager(
             output_dir=output_dir,
             task=WorldCerealTask.CLASSIFICATION,
-            backend_context=BackendContext(Backend.CDSE),
             aoi_gdf=production_gdf,
-            temporal_extent=TemporalContext("2023-01-01", "2023-12-31"),
+            temporal_extent=["2023-01-01", "2023-12-31"],
         )
 
     with (
@@ -172,9 +170,8 @@ def test_run_inputs_jobs_with_geodataframe(tmp_path: Path):
         manager = WorldCerealJobManager(
             output_dir=output_dir,
             task=WorldCerealTask.INPUTS,
-            backend_context=BackendContext(Backend.CDSE),
             aoi_gdf=production_gdf,
-            temporal_extent=TemporalContext("2023-01-01", "2023-12-31"),
+            temporal_extent=["2023-01-01", "2023-12-31"],
         )
 
     with (
@@ -215,9 +212,8 @@ def test_run_embeddings_jobs_with_geodataframe(tmp_path: Path):
         manager = WorldCerealJobManager(
             output_dir=output_dir,
             task=WorldCerealTask.EMBEDDINGS,
-            backend_context=BackendContext(Backend.CDSE),
             aoi_gdf=production_gdf,
-            temporal_extent=TemporalContext("2023-01-01", "2023-12-31"),
+            temporal_extent=["2023-01-01", "2023-12-31"],
         )
 
     with (
@@ -258,7 +254,6 @@ def test_create_inference_job_logic(tmp_path: Path):
     manager = WorldCerealJobManager(
         output_dir=tmp_path,
         task=WorldCerealTask.CLASSIFICATION,
-        backend_context=BackendContext(Backend.CDSE),
         aoi_gdf=gpd.GeoDataFrame(
             {
                 "tile_name": ["tile_1"],
@@ -268,9 +263,9 @@ def test_create_inference_job_logic(tmp_path: Path):
             geometry=[box(0, 0, 1, 1)],
             crs="EPSG:4326",
         ),
-        temporal_extent=TemporalContext("2023-01-01", "2023-12-31"),
+        temporal_extent=["2023-01-01", "2023-12-31"],
         season_specifications={
-            "s1": TemporalContext("2023-01-01", "2023-06-30"),
+            "s1": ["2023-01-01", "2023-06-30"],
         },
     )
 
@@ -293,10 +288,8 @@ def test_create_inference_job_logic(tmp_path: Path):
 
         mock_create_graph.assert_called_once()
         _, kwargs = mock_create_graph.call_args
-        assert kwargs["spatial_extent"] == BoundingBoxExtent(
-            *(500000, 0, 501000, 1000), epsg=32631
-        )
-        assert kwargs["temporal_extent"] == TemporalContext("2023-01-01", "2023-12-31")
+        assert kwargs["spatial_extent"] == {"west": 500000, "south": 0, "east": 501000, "north": 1000, "crs": 32631}
+        assert kwargs["temporal_extent"] == ["2023-01-01", "2023-12-31"]
         assert kwargs["product_type"] == WorldCerealProductType.CROPTYPE
         assert kwargs["s1_orbit_state"] is None
         assert kwargs["target_epsg"] == 32631
@@ -318,8 +311,8 @@ def test_create_inference_job_logic(tmp_path: Path):
 
 
 def test_create_inference_process_graph_cropland_splits_auxiliary_products():
-    spatial_extent = BoundingBoxExtent(0, 0, 1, 1, epsg=4326)
-    temporal_extent = TemporalContext("2023-01-01", "2023-12-31")
+    spatial_extent = {"west": 0, "south": 0, "east": 1, "north": 1, "crs": 4326}
+    temporal_extent = ["2023-01-01", "2023-12-31"]
     mock_connection = MagicMock(spec=Connection)
 
     udf_bands = [
@@ -378,8 +371,8 @@ def test_create_inference_process_graph_cropland_splits_auxiliary_products():
 
 
 def test_create_inference_process_graph_croptype_has_expected_save_nodes_and_labels():
-    spatial_extent = BoundingBoxExtent(0, 0, 1, 1, epsg=4326)
-    temporal_extent = TemporalContext("2023-01-01", "2023-12-31")
+    spatial_extent = {"west": 0, "south": 0, "east": 1, "north": 1, "crs": 4326}
+    temporal_extent = ["2023-01-01", "2023-12-31"]
     mock_connection = MagicMock(spec=Connection)
 
     udf_bands = [
@@ -458,7 +451,7 @@ def test_create_inference_process_graph_croptype_has_expected_save_nodes_and_lab
 
 
 def test_create_inference_process_graph_croptype_merged_products():
-    temporal_extent = TemporalContext("2023-01-01", "2023-12-31")
+    temporal_extent = ["2023-01-01", "2023-12-31"]
 
     udf_bands = [
         "croptype_classification:s1",
@@ -512,8 +505,8 @@ def test_create_inference_process_graph_default_does_not_skip_sensor_inputs():
     """UDP generation relies on this default: the model can still be swapped
     at runtime via a process parameter, so the graph must always load every
     sensor, regardless of what any concrete model's run_config says."""
-    spatial_extent = BoundingBoxExtent(0, 0, 1, 1, epsg=4326)
-    temporal_extent = TemporalContext("2023-01-01", "2023-12-31")
+    spatial_extent = {"west": 0, "south": 0, "east": 1, "north": 1, "crs": 4326}
+    temporal_extent = ["2023-01-01", "2023-12-31"]
     mock_connection = MagicMock(spec=Connection)
     udf_bands = ["cropland_classification", "probability_cropland", "probability_other"]
 
@@ -544,8 +537,8 @@ def test_create_inference_process_graph_skip_disabled_sensor_inputs_opt_in():
 
     _get_artifact_run_config.cache_clear()
 
-    spatial_extent = BoundingBoxExtent(0, 0, 1, 1, epsg=4326)
-    temporal_extent = TemporalContext("2023-01-01", "2023-12-31")
+    spatial_extent = {"west": 0, "south": 0, "east": 1, "north": 1, "crs": 4326}
+    temporal_extent = ["2023-01-01", "2023-12-31"]
     mock_connection = MagicMock(spec=Connection)
     udf_bands = ["cropland_classification", "probability_cropland", "probability_other"]
 
@@ -619,7 +612,6 @@ def test_create_inputs_job_logic(tmp_path: Path):
     manager = WorldCerealJobManager(
         output_dir=tmp_path,
         task=WorldCerealTask.INPUTS,
-        backend_context=BackendContext(Backend.CDSE),
         aoi_gdf=gpd.GeoDataFrame(
             {
                 "tile_name": ["tile_1"],
@@ -629,7 +621,7 @@ def test_create_inputs_job_logic(tmp_path: Path):
             geometry=[box(0, 0, 1, 1)],
             crs="EPSG:4326",
         ),
-        temporal_extent=TemporalContext("2023-01-01", "2023-12-31"),
+        temporal_extent=["2023-01-01", "2023-12-31"],
     )
 
     with patch(
@@ -646,10 +638,8 @@ def test_create_inputs_job_logic(tmp_path: Path):
 
         mock_create_graph.assert_called_once()
         _, kwargs = mock_create_graph.call_args
-        assert kwargs["spatial_extent"] == BoundingBoxExtent(
-            *(500000, 0, 501000, 1000), epsg=32631
-        )
-        assert kwargs["temporal_extent"] == TemporalContext("2023-01-01", "2023-12-31")
+        assert kwargs["spatial_extent"] == {"west": 500000, "south": 0, "east": 501000, "north": 1000, "crs": 32631}
+        assert kwargs["temporal_extent"] == ["2023-01-01", "2023-12-31"]
         assert kwargs["s1_orbit_state"] is None
         assert kwargs["target_epsg"] == 32631
         assert kwargs["compositing_window"] == "month"
@@ -682,7 +672,6 @@ def test_create_embeddings_job_logic(tmp_path: Path):
     manager = WorldCerealJobManager(
         output_dir=tmp_path,
         task=WorldCerealTask.EMBEDDINGS,
-        backend_context=BackendContext(Backend.CDSE),
         aoi_gdf=gpd.GeoDataFrame(
             {
                 "tile_name": ["tile_1"],
@@ -692,7 +681,7 @@ def test_create_embeddings_job_logic(tmp_path: Path):
             geometry=[box(0, 0, 1, 1)],
             crs="EPSG:4326",
         ),
-        temporal_extent=TemporalContext("2023-01-01", "2023-12-31"),
+        temporal_extent=["2023-01-01", "2023-12-31"],
     )
 
     with patch(
@@ -709,10 +698,8 @@ def test_create_embeddings_job_logic(tmp_path: Path):
 
         mock_create_graph.assert_called_once()
         _, kwargs = mock_create_graph.call_args
-        assert kwargs["spatial_extent"] == BoundingBoxExtent(
-            *(500000, 0, 501000, 1000), epsg=32631
-        )
-        assert kwargs["temporal_extent"] == TemporalContext("2023-01-01", "2023-12-31")
+        assert kwargs["spatial_extent"] == {"west": 500000, "south": 0, "east": 501000, "north": 1000, "crs": 32631}
+        assert kwargs["temporal_extent"] == ["2023-01-01", "2023-12-31"]
         assert kwargs["s1_orbit_state"] is None
         assert kwargs["target_epsg"] == 32631
         assert isinstance(kwargs["embeddings_parameters"], EmbeddingsParameters)

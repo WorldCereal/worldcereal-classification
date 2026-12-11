@@ -6,10 +6,9 @@ from pathlib import Path
 
 import openeo
 from openeo.testing.results import assert_job_results_allclose
-from openeo_gfmap import BoundingBoxExtent, TemporalContext
-from openeo_gfmap.backend import Backend, BackendContext, cdse_connection
 
 from worldcereal.job import (
+    CDSE_BACKEND_URL,
     DEFAULT_INFERENCE_JOB_OPTIONS,
     WorldCerealProductType,
     create_inference_process_graph,
@@ -70,12 +69,10 @@ def create_process_graph_with_parameters() -> openeo.MultiResult:
     product = WorldCerealProductType.CROPTYPE
 
     # Get a connection to the OpenEO backend
-    connection = cdse_connection()
+    connection = openeo.connect(CDSE_BACKEND_URL).authenticate_oidc()
 
-    spatial_extent = BoundingBoxExtent(minx, miny, maxx, maxy, epsg)
-    temporal_extent = TemporalContext(start_date, end_date)
-
-    backend_context = BackendContext(Backend.CDSE)
+    spatial_extent = {"west": minx, "south": miny, "east": maxx, "north": maxy, "crs": epsg}
+    temporal_extent = [start_date, end_date]
 
     postprocess_config = {}
     if enable_cropland_postprocess:
@@ -111,7 +108,6 @@ def create_process_graph_with_parameters() -> openeo.MultiResult:
         spatial_extent=spatial_extent,
         temporal_extent=temporal_extent,
         product_type=product,
-        backend_context=backend_context,
         connection=connection,
         workflow_config=workflow_cfg,
     )

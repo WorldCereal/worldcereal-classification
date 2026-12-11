@@ -2,14 +2,9 @@ import json
 import os
 from pathlib import Path
 
+import openeo
 import pytest
-from openeo_gfmap import BoundingBoxExtent, FetchType
-from openeo_gfmap.backend import (
-    Backend,
-    BackendContext,
-    cdse_connection,
-    vito_connection,
-)
+from openeo_gfmap.backend import vito_connection
 from openeo_gfmap.temporal import TemporalContext
 
 from worldcereal.extract.patch_to_point_worldcereal import (
@@ -24,6 +19,8 @@ from worldcereal.openeo.preprocessing import (
 
 basedir = Path(os.path.dirname(os.path.realpath(__file__)))
 
+CDSE_URL = "https://openeo.dataspace.copernicus.eu"
+
 
 def _get_process_ids(flat_graph):
     return {node["process_id"] for node in flat_graph.values()}
@@ -32,15 +29,15 @@ def _get_process_ids(flat_graph):
 def test_temporal_context_validation():
     """Test the validation of temporal context."""
 
-    temporal_context = TemporalContext("2020-01-01", "2020-12-31")
+    temporal_context = ["2020-01-01", "2020-12-31"]
     _validate_temporal_context(temporal_context)
 
-    incorrect_temporal_context = TemporalContext("2020-01-05", "2020-03-15")
+    incorrect_temporal_context = ["2020-01-05", "2020-03-15"]
 
     with pytest.raises(InvalidTemporalContextError):
         _validate_temporal_context(incorrect_temporal_context)
 
-    more_than_one_year = TemporalContext("2019-01-05", "2021-03-15")
+    more_than_one_year = ["2019-01-05", "2021-03-15"]
 
     with pytest.raises(InvalidTemporalContextError):
         _validate_temporal_context(more_than_one_year)
@@ -49,7 +46,7 @@ def test_temporal_context_validation():
 def test_temporal_context_correction():
     """Test the automatic correction of invalid temporal context."""
 
-    incorrect_temporal_context = TemporalContext("2022-01-05", "2020-03-15")
+    incorrect_temporal_context = ["2022-01-05", "2020-03-15"]
     corrected_temporal_context = correct_temporal_context(incorrect_temporal_context)
 
     # Should no longer raise an exception
@@ -61,14 +58,12 @@ def test_worldcereal_preprocessed_inputs_graph(SpatialExtent):
     This is based on constructing the openEO graph for the job
     that would run, without actually running it."""
 
-    temporal_extent = TemporalContext("2020-06-01", "2021-05-31")
+    temporal_extent = ["2020-06-01", "2021-05-31"]
 
     cube = worldcereal_preprocessed_inputs(
-        connection=cdse_connection(),
-        backend_context=BackendContext(Backend.CDSE),
+        connection=openeo.connect(CDSE_URL),
         spatial_extent=SpatialExtent,
         temporal_extent=temporal_extent,
-        fetch_type=FetchType.POLYGON,
     )
 
     # Ref file with processing graph
@@ -84,16 +79,19 @@ def test_worldcereal_preprocessed_inputs_graph(SpatialExtent):
 
 
 def test_worldcereal_preprocessed_inputs_graph_withslope():
-    """This version has fetchtype.TILE and should include slope."""
+    """Tile-based inputs including slope."""
 
-    temporal_extent = TemporalContext("2018-03-01", "2019-02-28")
+    temporal_extent = ["2018-03-01", "2019-02-28"]
 
     cube = worldcereal_preprocessed_inputs(
-        connection=cdse_connection(),
-        backend_context=BackendContext(Backend.CDSE),
-        spatial_extent=BoundingBoxExtent(
-            west=44.432274, south=51.317362, east=44.698802, north=51.428224, epsg=4326
-        ),
+        connection=openeo.connect(CDSE_URL),
+        spatial_extent={
+            "west": 44.432274,
+            "south": 51.317362,
+            "east": 44.698802,
+            "north": 51.428224,
+            "crs": "EPSG:4326",
+        },
         temporal_extent=temporal_extent,
     )
 
@@ -171,14 +169,12 @@ def test_worldcereal_preprocessed_inputs_graph_non_default_optical_mask_options(
 ):
     """Ensure non-default optical mask methods build valid and method-specific graphs."""
 
-    temporal_extent = TemporalContext("2020-06-01", "2021-05-31")
+    temporal_extent = ["2020-06-01", "2021-05-31"]
 
     cube = worldcereal_preprocessed_inputs(
-        connection=cdse_connection(),
-        backend_context=BackendContext(Backend.CDSE),
+        connection=openeo.connect(CDSE_URL),
         spatial_extent=SpatialExtent,
         temporal_extent=temporal_extent,
-        fetch_type=FetchType.POLYGON,
         optical_mask_method=optical_mask_method,
     )
     flat_graph = cube.flat_graph()

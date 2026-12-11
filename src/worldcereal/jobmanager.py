@@ -54,11 +54,10 @@ import requests
 from loguru import logger
 from openeo import BatchJob
 from openeo.extra.job_management import CsvJobDatabase, MultiBackendJobManager
-from openeo_gfmap import Backend, BackendContext, BoundingBoxExtent, TemporalContext
-from openeo_gfmap.backend import BACKEND_CONNECTIONS
 from shapely import wkt as shapely_wkt
 
 from worldcereal.job import (
+    CDSE_BACKEND_URL,
     DEFAULT_INFERENCE_JOB_OPTIONS,
     DEFAULT_INPUTS_JOB_OPTIONS,
     WorldCerealTask,
@@ -75,6 +74,7 @@ from worldcereal.job_params import (
     split_job_params,
 )
 from worldcereal.openeo.parameters import DEFAULT_SEASONAL_WORKFLOW_PRESET
+from worldcereal.openeo.preprocessing import TemporalExtent
 from worldcereal.openeo.workflow_config import WorldCerealWorkflowConfig
 from worldcereal.parameters import EmbeddingsParameters, WorldCerealProductType
 from worldcereal.seasons import enrich_production_grid_from_crop_calendars
@@ -224,11 +224,10 @@ class WorldCerealJobManager(MultiBackendJobManager):
         output_dir: Union[Path, str],
         task: WorldCerealTask,
         aoi_gdf: gpd.GeoDataFrame,
-        backend_context: BackendContext = BackendContext(Backend.CDSE),
         grid_size: Optional[int] = None,
-        temporal_extent: Optional[TemporalContext] = None,
+        temporal_extent: Optional[TemporalExtent] = None,
         year: Optional[int] = None,
-        season_specifications: Optional[Dict[str, TemporalContext]] = None,
+        season_specifications: Optional[Dict[str, TemporalExtent]] = None,
         product_type: Optional[WorldCerealProductType] = None,
         poll_sleep: int = 60,
     ) -> None:
@@ -238,7 +237,6 @@ class WorldCerealJobManager(MultiBackendJobManager):
             poll_sleep=poll_sleep,
         )
         self.task = WorldCerealTask(task)
-        self.backend_context = backend_context
         self.output_dir = Path(output_dir)
         # Ensure the output folder exists
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -282,11 +280,8 @@ class WorldCerealJobManager(MultiBackendJobManager):
 
     def add_default_backend(self, parallel_jobs: int = 2) -> None:
         """Register the default backend connection for job submission."""
-        backend = self.backend_context.backend
-        connection = BACKEND_CONNECTIONS[backend]()
-        self.add_backend(
-            backend.value, connection=connection, parallel_jobs=parallel_jobs
-        )
+        connection = openeo.connect(CDSE_BACKEND_URL).authenticate_oidc()
+        self.add_backend("cdse", connection=connection, parallel_jobs=parallel_jobs)
 
     def _job_update_loop(self, job_db, start_job, stats=None):
         """Override to capture background thread exceptions so they surface in the main thread."""
@@ -677,12 +672,12 @@ class WorldCerealJobManager(MultiBackendJobManager):
     @staticmethod
     def _apply_season_specifications(
         df: Union[pd.DataFrame, pd.Series],
-        season_specifications: Dict[str, TemporalContext],
+        season_specifications: Dict[str, TemporalExtent],
     ) -> Union[pd.DataFrame, pd.Series]:
         """Attach season_ids and season_windows from specifications."""
         season_ids = sorted(season_specifications.keys())
         season_windows = {
-            season_id: (season.start_date, season.end_date)
+            season_id: (season[0], season[1])
             for season_id, season in season_specifications.items()
         }
         season_ids_value = ",".join(season_ids)
@@ -783,10 +778,10 @@ class WorldCerealJobManager(MultiBackendJobManager):
                 return resolved
             if self._temporal_extent is not None:
                 logger.info("Using user-provided temporal extent for all tiles:")
-                logger.info(f"  start_date: {self._temporal_extent.start_date}")
-                logger.info(f"  end_date: {self._temporal_extent.end_date}")
-                resolved["start_date"] = self._temporal_extent.start_date
-                resolved["end_date"] = self._temporal_extent.end_date
+                logger.info(f"  start_date: {self._temporal_extent[0]}")
+                logger.info(f"  end_date: {self._temporal_extent[1]}")
+                resolved["start_date"] = self._temporal_extent[0]
+                resolved["end_date"] = self._temporal_extent[1]
                 return resolved
             # If no temporal extent is provided, we attempt to infer it from crop calendars
             logger.info("No temporal extent found. Inferring from crop calendars.")
@@ -823,10 +818,10 @@ class WorldCerealJobManager(MultiBackendJobManager):
                 raise ValueError(
                     f"At most two season specifications are supported. {len(self._season_specifications)} provided."
                 )
-            resolved["start_date"] = self._temporal_extent.start_date
-            resolved["end_date"] = self._temporal_extent.end_date
+            resolved["start_date"] = self._temporal_extent[0]
+            resolved["end_date"] = self._temporal_extent[1]
             logger.info(
-                f"Start date: {self._temporal_extent.start_date}, End date: {self._temporal_extent.end_date}"
+                f"Start date: {self._temporal_extent[0]}, End date: {self._temporal_extent[1]}"
             )
             resolved = self._apply_season_specifications(
                 resolved, self._season_specifications
@@ -841,8 +836,8 @@ class WorldCerealJobManager(MultiBackendJobManager):
                     "No season specifications provided for cropland. "
                     "Using the temporal extent as a single 'tc-annual' season."
                 )
-                resolved["start_date"] = self._temporal_extent.start_date
-                resolved["end_date"] = self._temporal_extent.end_date
+                resolved["start_date"] = self._temporal_extent[0]
+                resolved["end_date"] = self._temporal_extent[1]
                 resolved = self._apply_season_specifications(
                     resolved, {"tc-annual": self._temporal_extent}
                 )
@@ -867,15 +862,21 @@ class WorldCerealJobManager(MultiBackendJobManager):
         return resolved
 
     @staticmethod
-    def _row_temporal_extent(row: pd.Series) -> TemporalContext:
-        """Build a TemporalContext from a job database row."""
-        return TemporalContext(start_date=row.start_date, end_date=row.end_date)
+    def _row_temporal_extent(row: pd.Series) -> TemporalExtent:
+        """Build a ``[start_date, end_date]`` list from a job database row."""
+        return [row.start_date, row.end_date]
 
     @staticmethod
-    def _row_spatial_extent(row: pd.Series) -> BoundingBoxExtent:
-        """Build a BoundingBoxExtent from a job database row."""
-        utm_geom = shapely_wkt.loads(row["geometry_utm_wkt"])
-        return BoundingBoxExtent(*utm_geom.bounds, epsg=int(row["epsg_utm"]))
+    def _row_spatial_extent(row: pd.Series) -> dict:
+        """Build an openEO bbox dict from a job database row."""
+        west, south, east, north = shapely_wkt.loads(row["geometry_utm_wkt"]).bounds
+        return {
+            "west": west,
+            "south": south,
+            "east": east,
+            "north": north,
+            "crs": int(row["epsg_utm"]),
+        }
 
     def _run_jobs_common(
         self,

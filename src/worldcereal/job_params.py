@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any, Dict, Literal, Optional, TypedDict, Union
 
 import geopandas as gpd
-from openeo_gfmap import Backend, BackendContext, TemporalContext
 
 from worldcereal.job import WorldCerealTask
+from worldcereal.openeo.preprocessing import TemporalExtent
 from worldcereal.openeo.parameters import DEFAULT_SEASONAL_WORKFLOW_PRESET
 from worldcereal.openeo.workflow_config import (
     WorldCerealWorkflowConfig,
@@ -30,8 +30,8 @@ class WorldCerealJobParams(TypedDict, total=False):
     grid_size : Optional[int]
         Tile size in kilometers. Defaults to 20.
         If None, AOI geometries are used as-is.
-    temporal_extent : Optional[TemporalContext]
-        Temporal window for all tiles. If None, per-tile dates or crop calendars
+    temporal_extent : Optional[TemporalExtent]
+        Temporal window ``[start_date, end_date]`` for all tiles. If None, per-tile dates or crop calendars
         are used when supported by the workflow.
     year : Optional[int]
         Year used to infer crop-calendar windows when temporal_extent is missing.
@@ -60,8 +60,6 @@ class WorldCerealJobParams(TypedDict, total=False):
         Initial retry delay in seconds.
     max_delay : float
         Maximum retry delay in seconds.
-    backend_context : BackendContext
-        Backend configuration (CDSE by default).
 
     Notes
     -----
@@ -71,7 +69,7 @@ class WorldCerealJobParams(TypedDict, total=False):
     aoi_gdf: gpd.GeoDataFrame
     output_dir: Union[Path, str]
     grid_size: Optional[int]
-    temporal_extent: Optional[TemporalContext]
+    temporal_extent: Optional[TemporalExtent]
     year: Optional[int]
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]]
     target_epsg: Optional[int]
@@ -85,7 +83,6 @@ class WorldCerealJobParams(TypedDict, total=False):
     max_retries: int
     base_delay: float
     max_delay: float
-    backend_context: BackendContext
 
 
 class WorldCerealInputsJobParams(WorldCerealJobParams, total=False):
@@ -112,7 +109,7 @@ class WorldCerealMapProductionParams(WorldCerealJobParams, total=False):
 
     Keys
     ----
-    season_specifications : Optional[Dict[str, TemporalContext]]
+    season_specifications : Optional[Dict[str, TemporalExtent]]
         Per-season temporal windows used for inference.
     product_type : Union[WorldCerealProductType, Literal["cropland", "croptype"]]
         Product to generate. Defaults to "cropland".
@@ -153,7 +150,7 @@ class WorldCerealMapProductionParams(WorldCerealJobParams, total=False):
         Whether to merge cropland and croptype outputs into a single product when both heads are enabled
     """
 
-    season_specifications: Optional[Dict[str, TemporalContext]]
+    season_specifications: Optional[Dict[str, TemporalExtent]]
     product_type: Union[WorldCerealProductType, Literal["cropland", "croptype"]]
     seasonal_preset: str
     seasonal_model_zip: Optional[str]
@@ -194,10 +191,10 @@ def _with_default(value: Any, default: Any) -> Any:
     return default if value is None else value
 
 
-def _temporal_extent_label(temporal_extent: Optional[TemporalContext]) -> str:
+def _temporal_extent_label(temporal_extent: Optional[TemporalExtent]) -> str:
     if temporal_extent is None:
         return "None"
-    return f"{temporal_extent.start_date} to {temporal_extent.end_date}"
+    return f"{temporal_extent[0]} to {temporal_extent[1]}"
 
 
 def _normalize_product_type(
@@ -209,16 +206,13 @@ def _normalize_product_type(
 
 
 def _season_windows_from_specifications(
-    season_specifications: Optional[Dict[str, TemporalContext]],
+    season_specifications: Optional[Dict[str, TemporalExtent]],
 ) -> tuple[Optional[list[str]], Optional[Dict[str, tuple[str, str]]]]:
     if not season_specifications:
         return None, None
     season_ids = list(season_specifications.keys())
     season_windows = {
-        season_id: (
-            str(season_window.start_date),
-            str(season_window.end_date),
-        )
+        season_id: (str(season_window[0]), str(season_window[1]))
         for season_id, season_window in season_specifications.items()
     }
     return season_ids, season_windows
@@ -289,7 +283,6 @@ def resolve_job_params(
     compositing_window_default = "month"
     parallel_jobs_default = 2
     poll_sleep_default = 60
-    backend_context_default = BackendContext(Backend.CDSE)
 
     # Keep explicit None for grid_size (e.g. --grid_size none) to skip tiling,
     # while still defaulting to 20 when the key is omitted.
@@ -321,9 +314,6 @@ def resolve_job_params(
         "max_retries": _with_default(params.get("max_retries"), DEFAULT_MAX_RETRIES),
         "base_delay": _with_default(params.get("base_delay"), DEFAULT_BASE_DELAY),
         "max_delay": _with_default(params.get("max_delay"), DEFAULT_MAX_DELAY),
-        "backend_context": _with_default(
-            params.get("backend_context"), backend_context_default
-        ),
     }
 
     if task == WorldCerealTask.INPUTS:
@@ -393,7 +383,6 @@ def split_job_params(
     """Split resolved params into manager init, run kwargs, and log context."""
     manager_init: Dict[str, Any] = {
         "output_dir": resolved["output_dir"],
-        "backend_context": resolved["backend_context"],
         "aoi_gdf": resolved["aoi_gdf"],
         "grid_size": resolved["grid_size"],
         "temporal_extent": resolved["temporal_extent"],
@@ -445,8 +434,6 @@ def split_job_params(
     )
     log_context["number of AOIs"] = len(log_context["aoi_gdf"])
     del log_context["aoi_gdf"]
-    log_context["backend"] = log_context["backend_context"].backend.value
-    del log_context["backend_context"]
 
     return manager_init, job_kwargs, log_context
 
@@ -456,12 +443,11 @@ def build_job_params_from_args(
     args: argparse.Namespace,
     *,
     aoi_gdf: gpd.GeoDataFrame,
-    temporal_extent: Optional[TemporalContext],
+    temporal_extent: Optional[TemporalExtent],
     job_options: Optional[Dict[str, Union[str, int, None]]],
-    backend_context: Optional[BackendContext] = None,
     embeddings_parameters: Optional[EmbeddingsParameters] = None,
     scale_uint16: Optional[bool] = None,
-    season_specifications: Optional[Dict[str, TemporalContext]] = None,
+    season_specifications: Optional[Dict[str, TemporalExtent]] = None,
     product_type: Optional[WorldCerealProductType] = None,
     enable_cropland_head: Optional[bool] = None,
     enable_croptype_head: Optional[bool] = None,
@@ -486,7 +472,6 @@ def build_job_params_from_args(
         "max_retries": args.max_retries,
         "base_delay": args.base_delay,
         "max_delay": args.max_delay,
-        "backend_context": backend_context,
     }
 
     if task == WorldCerealTask.INPUTS:

@@ -21,7 +21,6 @@ from IPython.display import display
 from ipywidgets import HTML, Layout, VBox, widgets
 from loguru import logger
 from matplotlib.colors import to_hex
-from openeo_gfmap import BoundingBoxExtent
 from shapely import geometry
 from shapely.geometry import Polygon, shape
 
@@ -526,22 +525,22 @@ class ui_map:
 
     def get_bbox(
         self, projection: Literal["latlon", "utm"] = "latlon"
-    ) -> BoundingBoxExtent:
+    ) -> dict:
         if self.mode != "single":
             raise ValueError("get_bbox is only available in single mode.")
         gdf = self.get_gdf()
         bbox = gdf_to_bbox_extent(gdf)
         if projection == "utm":
             bbox_utm, epsg = _latlon_to_utm(
-                (bbox.west, bbox.south, bbox.east, bbox.north)
+                (bbox["west"], bbox["south"], bbox["east"], bbox["north"])
             )
-            return BoundingBoxExtent(
-                west=bbox_utm[0],
-                south=bbox_utm[1],
-                east=bbox_utm[2],
-                north=bbox_utm[3],
-                epsg=epsg,
-            )
+            return {
+                "west": bbox_utm[0],
+                "south": bbox_utm[1],
+                "east": bbox_utm[2],
+                "north": bbox_utm[3],
+                "crs": epsg,
+            }
         else:
             return bbox
 
@@ -629,8 +628,8 @@ class ui_map:
         self.id_field_input.value = None
 
 
-def gdf_to_bbox_extent(gdf: gpd.GeoDataFrame) -> BoundingBoxExtent:
-    """Convert a single-row GeoDataFrame to a BoundingBoxExtent.
+def gdf_to_bbox_extent(gdf: gpd.GeoDataFrame) -> dict:
+    """Convert a single-row GeoDataFrame to an openEO bbox dict.
 
     The extent is returned in the GeoDataFrame CRS.
     """
@@ -645,13 +644,13 @@ def gdf_to_bbox_extent(gdf: gpd.GeoDataFrame) -> BoundingBoxExtent:
     epsg = gdf.crs.to_epsg()
     if epsg is None:
         raise ValueError("GeoDataFrame CRS does not define an EPSG code.")
-    return BoundingBoxExtent(
-        west=bounds[0],
-        south=bounds[1],
-        east=bounds[2],
-        north=bounds[3],
-        epsg=epsg,
-    )
+    return {
+        "west": bounds[0],
+        "south": bounds[1],
+        "east": bounds[2],
+        "north": bounds[3],
+        "crs": epsg,
+    }
 
 
 def _latlon_to_utm(bbox):

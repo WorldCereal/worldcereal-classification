@@ -20,7 +20,6 @@ from openeo_gfmap import (
     Backend,
     BackendContext,
     BoundingBoxExtent,
-    FetchType,
     TemporalContext,
 )
 from openeo_gfmap.utils.catalogue import select_s1_orbitstate_vvvh
@@ -142,9 +141,7 @@ def create_job_patch_worldcereal(
     """Creates an OpenEO BatchJob from the given row information."""
 
     # Load the temporal extent
-    start_date = row.start_date
-    end_date = row.end_date
-    temporal_context = TemporalContext(start_date, end_date)
+    temporal_extent = [row.start_date, row.end_date]
 
     # Get the feature collection containing the geometry to the job
     geometry = geojson.loads(row.geometry)
@@ -166,18 +163,12 @@ def create_job_patch_worldcereal(
         geometry_df, row.name, collection="WORLDCEREAL", backend=provider
     )
 
-    # Backend name and fetching type
-    backend = Backend(row.backend_name)
-    backend_context = BackendContext(backend)
-
     # Create the job to extract preprocessed worldcereal inputs
     # Disable default meteo fetching
     cube = worldcereal_preprocessed_inputs(
         connection=connection,
-        backend_context=backend_context,
         spatial_extent=spatial_extent_url,
-        temporal_extent=temporal_context,
-        fetch_type=FetchType.POLYGON,
+        temporal_extent=temporal_extent,
         s1_orbit_state=orbit_state,
         validate_temporal_context=False,
     )

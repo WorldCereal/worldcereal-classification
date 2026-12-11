@@ -26,8 +26,6 @@ import numpy as np
 import openeo
 import pandas as pd
 from loguru import logger
-from openeo_gfmap import Backend, BackendContext, BoundingBoxExtent, TemporalContext
-from openeo_gfmap.backend import BACKEND_CONNECTIONS
 
 from worldcereal.openeo.inference import (
     _merge_workflow_sections,
@@ -35,11 +33,16 @@ from worldcereal.openeo.inference import (
 )
 from worldcereal.openeo.mapping import _cropland_map, _croptype_map, _embeddings_map
 from worldcereal.openeo.parameters import DEFAULT_SEASONAL_WORKFLOW_PRESET
-from worldcereal.openeo.preprocessing import worldcereal_preprocessed_inputs
+from worldcereal.openeo.preprocessing import (
+    SpatialExtent,
+    TemporalExtent,
+    worldcereal_preprocessed_inputs,
+)
 from worldcereal.openeo.workflow_config import WorldCerealWorkflowConfig
 from worldcereal.parameters import EmbeddingsParameters, WorldCerealProductType
 from worldcereal.utils.models import load_model_artifact
 
+CDSE_BACKEND_URL = "https://openeo.dataspace.copernicus.eu"
 FEATURE_DEPS_URL = (
     "https://s3.waw3-1.cloudferro.com/project_dependencies/torch_deps_python311.zip"
 )
@@ -163,10 +166,10 @@ def _coerce_iso_date(value: Any) -> str:
 
 
 def _coerce_temporal_bounds(
-    temporal_extent: TemporalContext,
+    temporal_extent: TemporalExtent,
 ) -> Tuple[np.datetime64, np.datetime64]:
-    start = _to_datetime64(temporal_extent.start_date)
-    end = _to_datetime64(temporal_extent.end_date)
+    start = _to_datetime64(temporal_extent[0])
+    end = _to_datetime64(temporal_extent[1])
     if end < start:
         raise ValueError("Temporal extent end date precedes start date.")
     return start, end
@@ -288,7 +291,7 @@ def _compose_workflow_sections(
 def _finalize_season_requirements(
     workflow_cfg: Dict[str, Dict[str, Any]],
     *,
-    temporal_extent: TemporalContext,
+    temporal_extent: TemporalExtent,
 ) -> None:
     season_cfg = workflow_cfg.setdefault("season", {})
     raw_ids = season_cfg.get("season_ids")
@@ -334,7 +337,7 @@ def _finalize_season_requirements(
 def _build_workflow_context(
     *,
     preset: str,
-    temporal_extent: TemporalContext,
+    temporal_extent: TemporalExtent,
     override_blocks: Sequence[Optional[Mapping[str, Dict[str, Any]]]] = (),
     row: Optional[pd.Series] = None,
 ) -> Dict[str, Any]:
@@ -491,12 +494,11 @@ def resolve_workflow_luts(
 
 
 def create_inference_process_graph(
-    spatial_extent: BoundingBoxExtent,
-    temporal_extent: TemporalContext,
+    spatial_extent: SpatialExtent,
+    temporal_extent: TemporalExtent,
     product_type: WorldCerealProductType = WorldCerealProductType.CROPLAND,
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]] = None,
     out_format: str = "GTiff",
-    backend_context: BackendContext = BackendContext(Backend.CDSE),
     tile_size: Optional[int] = 128,
     s2_tile: Optional[str] = None,
     target_epsg: Optional[int] = None,
@@ -514,10 +516,10 @@ def create_inference_process_graph(
 
     Parameters
     ----------
-    spatial_extent : BoundingBoxExtent
-        spatial extent of the map
-    temporal_extent : TemporalContext
-        temporal range to consider
+    spatial_extent : SpatialExtent
+        spatial extent of the map, bbox dict {"west", "south", "east", "north", "crs"}
+    temporal_extent : TemporalExtent
+        temporal range to consider, [start_date, end_date]
     product_type : WorldCerealProductType, optional
         product describer, by default WorldCerealProductType.CROPLAND
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]]
@@ -525,8 +527,6 @@ def create_inference_process_graph(
         the orbit state will be dynamically determined based on the spatial extent.
     out_format : str, optional
         Output format, by default "GTiff"
-    backend_context : BackendContext
-        backend to run the job on, by default CDSE.
     tile_size: int, optional
         Tile size to use for the data loading in OpenEO, by default 128.
     s2_tile: Optional[str] = None
@@ -548,8 +548,8 @@ def create_inference_process_graph(
         or windows). Only required when invoking the helper inside the
         job manager inference runner.
     connection: Optional[openeo.Connection] = None,
-        Optional OpenEO connection to use. If not provided, a new connection
-        will be created based on the backend_context.
+        Optional OpenEO connection to use. If not provided, a new
+        (authenticated) CDSE connection is created.
     skip_disabled_sensor_inputs: bool
         When True, modalities (S1/S2/meteo/DEM) that the resolved seasonal model was
         trained without are skipped at input-loading time instead of being
@@ -603,7 +603,6 @@ def create_inference_process_graph(
         spatial_extent=spatial_extent,
         temporal_extent=temporal_extent,
         s1_orbit_state=s1_orbit_state,
-        backend_context=backend_context,
         tile_size=tile_size,
         s2_tile=s2_tile,
         target_epsg=target_epsg,
@@ -636,12 +635,11 @@ def create_inference_process_graph(
 
 
 def create_embeddings_process_graph(
-    spatial_extent: BoundingBoxExtent,
-    temporal_extent: TemporalContext,
+    spatial_extent: SpatialExtent,
+    temporal_extent: TemporalExtent,
     embeddings_parameters: EmbeddingsParameters = EmbeddingsParameters(),
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]] = None,
     out_format: str = "GTiff",
-    backend_context: BackendContext = BackendContext(Backend.CDSE),
     tile_size: Optional[int] = 128,
     target_epsg: Optional[int] = None,
     compositing_window: Literal["month", "dekad"] = "month",
@@ -655,18 +653,16 @@ def create_embeddings_process_graph(
 
     Parameters
     ----------
-    spatial_extent : BoundingBoxExtent
-        Spatial extent of the map.
-    temporal_extent : TemporalContext
-        Temporal range to consider.
+    spatial_extent : SpatialExtent
+        Spatial extent of the map, bbox dict {"west", "south", "east", "north", "crs"}.
+    temporal_extent : TemporalExtent
+        Temporal range to consider, [start_date, end_date].
     embeddings_parameters : EmbeddingsParameters, optional
         Parameters for the embeddings product inference pipeline, by default EmbeddingsParameters().
     s1_orbit_state : Optional[Literal["ASCENDING", "DESCENDING"]], optional
         Sentinel-1 orbit state to use for the inference. If not provided, the orbit state will be dynamically determined based on the spatial extent, by default None.
     out_format : str, optional
         Output format, by default "GTiff".
-    backend_context : BackendContext, optional
-        Backend to run the job on, by default BackendContext(Backend.CDSE).
     tile_size : Optional[int], optional
         Tile size to use for the data loading in OpenEO, by default 128.
     target_epsg : Optional[int], optional
@@ -696,7 +692,6 @@ def create_embeddings_process_graph(
         spatial_extent=spatial_extent,
         temporal_extent=temporal_extent,
         s1_orbit_state=s1_orbit_state,
-        backend_context=backend_context,
         tile_size=tile_size,
         target_epsg=target_epsg,
         optical_mask_method=optical_mask_method,
@@ -715,7 +710,7 @@ def create_embeddings_process_graph(
     embeddings = embeddings.save_result(
         format=out_format,
         options=dict(
-            filename_prefix=f"WorldCereal_Embeddings_{temporal_extent.start_date}_{temporal_extent.end_date}",
+            filename_prefix=f"WorldCereal_Embeddings_{temporal_extent[0]}_{temporal_extent[1]}",
         ),
     )
 
@@ -723,11 +718,10 @@ def create_embeddings_process_graph(
 
 
 def create_inputs_process_graph(
-    spatial_extent: BoundingBoxExtent,
-    temporal_extent: TemporalContext,
+    spatial_extent: SpatialExtent,
+    temporal_extent: TemporalExtent,
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]] = None,
     out_format: str = "NetCDF",
-    backend_context: BackendContext = BackendContext(Backend.CDSE),
     tile_size: Optional[int] = 128,
     s2_tile: Optional[str] = None,
     target_epsg: Optional[int] = None,
@@ -741,17 +735,15 @@ def create_inputs_process_graph(
 
     Parameters
     ----------
-    spatial_extent : BoundingBoxExtent
-        spatial extent of the map
-    temporal_extent : TemporalContext
-        temporal range to consider
+    spatial_extent : SpatialExtent
+        spatial extent of the map, bbox dict {"west", "south", "east", "north", "crs"}
+    temporal_extent : TemporalExtent
+        temporal range to consider, [start_date, end_date]
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]]
         Sentinel-1 orbit state to use for the inference. If not provided,
         the orbit state will be dynamically determined based on the spatial extent.
     out_format : str, optional
         Output format, by default "NetCDF"
-    backend_context : BackendContext
-        backend to run the job on, by default CDSE.
     tile_size: int, optional
         Tile size to use for the data loading in OpenEO, by default 128.
     s2_tile: Optional[str] = None
@@ -786,7 +778,6 @@ def create_inputs_process_graph(
         spatial_extent=spatial_extent,
         temporal_extent=temporal_extent,
         s1_orbit_state=s1_orbit_state,
-        backend_context=backend_context,
         tile_size=tile_size,
         s2_tile=s2_tile,
         target_epsg=target_epsg,
@@ -799,7 +790,7 @@ def create_inputs_process_graph(
     inputs = inputs.save_result(
         format=out_format,
         options=dict(
-            filename_prefix=f"preprocessed-inputs_{temporal_extent.start_date}_{temporal_extent.end_date}",
+            filename_prefix=f"preprocessed-inputs_{temporal_extent[0]}_{temporal_extent[1]}",
         ),
     )
 
@@ -808,10 +799,9 @@ def create_inputs_process_graph(
 
 def _get_preprocessed_inputs(
     *,
-    spatial_extent: BoundingBoxExtent,
-    temporal_extent: TemporalContext,
+    spatial_extent: SpatialExtent,
+    temporal_extent: TemporalExtent,
     s1_orbit_state: Optional[Literal["ASCENDING", "DESCENDING"]] = None,
-    backend_context: BackendContext = BackendContext(Backend.CDSE),
     tile_size: Optional[int] = 128,
     s2_tile: Optional[str] = None,
     target_epsg: Optional[int] = None,
@@ -826,11 +816,10 @@ def _get_preprocessed_inputs(
     disable_dem: bool = False,
 ) -> openeo.DataCube:
     if connection is None:
-        connection = BACKEND_CONNECTIONS[backend_context.backend]()
+        connection = openeo.connect(CDSE_BACKEND_URL).authenticate_oidc()
 
     inputs = worldcereal_preprocessed_inputs(
         connection=connection,
-        backend_context=backend_context,
         spatial_extent=spatial_extent,
         temporal_extent=temporal_extent,
         tile_size=tile_size,
@@ -845,4 +834,4 @@ def _get_preprocessed_inputs(
         disable_dem=disable_dem,
     )
 
-    return inputs.filter_bbox(dict(spatial_extent))
+    return inputs.filter_bbox(spatial_extent)
