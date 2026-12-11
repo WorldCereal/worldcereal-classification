@@ -49,7 +49,6 @@ dependencies = [
   "numpy>=2.4.0",
   "openeo>=0.47.0",
   "prometheo @ git+https://github.com/WorldCereal/prometheo.git@v0.1.6",
-  "openeo-gfmap==0.4.9",
   "pyarrow",
   "pydantic==2.8.0",
   "rioxarray>=0.13.0",

@@ -2,7 +2,7 @@
 
 This module provides a light-weight pipeline to:
 
-1. Align raw reference data extractions to a user defined season (``TemporalContext``).
+1. Align raw reference data extractions to a user defined season (``[start, end]``).
 2. Generate 128‑D Presto embeddings (either globally pooled or time‑explicit at the valid
      timestep) ready for downstream ML.
 3. Train and evaluate a CatBoost classifier (multiclass crop type or binary cropland).
@@ -18,7 +18,6 @@ from typing import Any, Literal, Optional, Sequence, Union
 
 import pandas as pd
 from loguru import logger
-from openeo_gfmap import TemporalContext
 from prometheo.utils import DEFAULT_SEED
 from tabulate import tabulate
 
@@ -77,10 +76,10 @@ def _load_presto_encoder(custom_presto_url: Optional[str] = None):
 
 def align_extractions_to_season(
     df: pd.DataFrame,
-    processing_period: Optional[TemporalContext] = None,
+    processing_period: Optional[Sequence[str]] = None,
     freq: Literal["month", "dekad"] = "month",
     valid_time_buffer: int = 0,
-    season_window: Optional[TemporalContext] = None,
+    season_window: Optional[Sequence[str]] = None,
 ) -> pd.DataFrame:
     """Align raw extraction rows to a target season and enrich with labels.
 
@@ -108,14 +107,14 @@ def align_extractions_to_season(
     df : pandas.DataFrame
         Raw extraction rows containing at minimum ``ref_id``, ``ewoc_code``, ``timestamp``,
         and ``valid_time``.
-    processing_period : TemporalContext, optional
+    processing_period : [start, end], optional
         Processing period (12 consecutive months). Required when trimming samples to exactly
         12 timesteps. When None, no trimming occurs.
     freq : {'month', 'dekad'}, default='month'
         Resampling / alignment frequency controlling internal temporal aggregation.
     valid_time_buffer : int, default=0
         Buffer (in months for monthly freq) allowing valid_time closer to processing period edges.
-    season_window : TemporalContext, optional
+    season_window : [start, end], optional
         Campaign window for valid_time filtering (typically the slider selection).
         When provided, only samples with valid_time inside this window are retained.
 
@@ -191,7 +190,7 @@ def compute_seasonal_presto_embeddings(
     repeats: int = 3,
     custom_presto_url: Optional[str] = None,
     season_calendar_mode: Literal["auto", "calendar", "custom", "off"] = "calendar",
-    season_window: Optional[TemporalContext] = None,
+    season_window: Optional[Sequence[str]] = None,
     min_season_coverage: float = 0.5,
     use_spatial_split: bool = False,
     bin_size_degrees: float = 0.25,
@@ -200,7 +199,7 @@ def compute_seasonal_presto_embeddings(
 ) -> pd.DataFrame:
     """Compute Presto embeddings pooled over a single season selection.
 
-    When ``season_window`` is provided, the supplied ``TemporalContext`` defines the
+    When ``season_window`` is provided, the supplied ``[start, end]`` defines the
     pooling window so custom campaign identifiers can be used without relying on the
     global seasonality lookup.
 
@@ -229,7 +228,7 @@ def compute_seasonal_presto_embeddings(
         URL to custom Presto model weights.
     season_calendar_mode : {'auto', 'calendar', 'custom', 'off'}, default='calendar'
         Season calendar resolution mode.
-    season_window : TemporalContext, optional
+    season_window : [start, end], optional
         Custom temporal window for pooling.
     min_season_coverage : float, optional
         Minimum fraction of a season's composite slots that must fall inside
@@ -323,8 +322,8 @@ def compute_seasonal_presto_embeddings(
 
     season_windows = None
     if season_window is not None:
-        start_ts = pd.Timestamp(season_window.start_date).to_pydatetime()
-        end_ts = pd.Timestamp(season_window.end_date).to_pydatetime()
+        start_ts = pd.Timestamp(season_window[0]).to_pydatetime()
+        end_ts = pd.Timestamp(season_window[1]).to_pydatetime()
         season_windows = {season_id: (start_ts, end_ts)}
     effective_mode = (
         "custom"

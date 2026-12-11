@@ -239,7 +239,7 @@ def test_training_callbacks_use_resolved_custom_encoder(
     checkpoint = app.presto_model_path
     df = pd.DataFrame({"downstream_class": [1], "presto_ft_0": [0.5]})
     app.season_id = "custom-s1"
-    app.season_window = app_module.TemporalContext("2025-03-01", "2025-08-31")
+    app.season_window = ["2025-03-01", "2025-08-31"]
     app.tab4_df = df
     app.tab5_widgets["embeddings_output"] = app_module.widgets.Output()
     app.tab6_widgets["progress_output"] = app_module.widgets.Output()

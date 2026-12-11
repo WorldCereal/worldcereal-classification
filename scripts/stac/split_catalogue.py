@@ -6,7 +6,8 @@ import logging
 import pickle
 from pathlib import Path
 
-from openeo_gfmap.utils.split_stac import split_collection_by_epsg
+import pystac
+from pystac.extensions.item_assets import ItemAssetsExtension
 from tqdm import tqdm
 
 # Logger used for the pipeline
@@ -19,6 +20,36 @@ builder_log.addHandler(stream_handler)
 
 formatter = logging.Formatter("%(asctime)s|%(name)s|%(levelname)s:  %(message)s")
 stream_handler.setFormatter(formatter)
+
+
+def split_collection_by_epsg(collection: pystac.Collection, output_dir: Path) -> None:
+    """Write one STAC collection per `proj:epsg` value found in the items.
+
+    Vendored from openeo-gfmap 0.4.9 (`openeo_gfmap.utils.split_stac`).
+    """
+    collections_by_epsg = {}
+    for item in collection.get_all_items():
+        epsg = item.properties["proj:epsg"]
+        if epsg not in collections_by_epsg:
+            new_collection = pystac.Collection(
+                id=f"{collection.id}_{epsg}",
+                description=f"{collection.description} Containing only items with EPSG code {epsg}",
+                extent=collection.extent.clone(),
+                summaries=collection.summaries,
+                license=collection.license,
+                stac_extensions=collection.stac_extensions,
+            )
+            if "item_assets" in collection.extra_fields:
+                ItemAssetsExtension.ext(
+                    new_collection, add_if_missing=True
+                ).item_assets = ItemAssetsExtension.ext(collection).item_assets
+            collections_by_epsg[epsg] = new_collection
+        collections_by_epsg[epsg].add_item(item)
+
+    for epsg, new_collection in collections_by_epsg.items():
+        new_collection.update_extent_from_items()
+        new_collection.normalize_hrefs(str(output_dir / f"collection-{epsg}"))
+        new_collection.save()
 
 
 if __name__ == "__main__":

@@ -28,7 +28,6 @@ from notebook_utils.extractions import (
     validate_required_attributes,
     visualize_timeseries,
 )
-from openeo_gfmap.manager.job_splitters import load_s2_grid
 from tabulate import tabulate
 
 from worldcereal.openeo.preprocessing import WORLDCEREAL_BANDS
@@ -37,6 +36,7 @@ from worldcereal.stac.constants import ExtractionCollection
 from worldcereal.utils.legend import ewoc_code_to_label, get_legend
 from worldcereal.utils.map import visualize_rdm_geoparquet
 from worldcereal.utils.refdata import gdf_to_points
+from worldcereal.utils.s2_grid import load_s2_grid
 from worldcereal.utils.sampling import run_sampling
 
 

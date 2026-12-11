@@ -1,7 +1,7 @@
 import logging
 from calendar import monthrange
 from io import BytesIO
-from typing import List
+from typing import Any, Dict, List
 
 import pandas as pd
 from IPython.display import Image, display
@@ -9,7 +9,6 @@ from loguru import logger
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
-from openeo_gfmap import BoundingBoxExtent
 from pyproj import Transformer
 
 from worldcereal.seasons import get_season_dates_for_extent
@@ -26,7 +25,7 @@ def get_month_decimal(date):
 
 def plot_worldcereal_seasons(
     seasons: dict,
-    extent: BoundingBoxExtent,
+    extent: Dict[str, Any],
     tag: str = "",
 ):
     """Display WorldCereal seasons as a PNG rendered with an Agg canvas.
@@ -35,8 +34,8 @@ def plot_worldcereal_seasons(
     seasons : dict
         dictionary with season names as keys and start and end dates as values
         dates need to be in datetime format
-    extent : BoundingBoxExtent
-        extent for which to plot the seasons
+    extent : dict
+        bbox dict (west, south, east, north, crs) for which to plot the seasons
     tag : str, optional
         tag to add to the title of the plot, by default empty string
 
@@ -46,11 +45,12 @@ def plot_worldcereal_seasons(
     """
 
     # get lat, lon centroid of extent
+    crs = extent.get("crs", 4326)
     transformer = Transformer.from_crs(
-        f"EPSG:{extent.epsg}", "EPSG:4326", always_xy=True
+        f"EPSG:{crs}" if isinstance(crs, int) else crs, "EPSG:4326", always_xy=True
     )
-    minx, miny = transformer.transform(extent.west, extent.south)
-    maxx, maxy = transformer.transform(extent.east, extent.north)
+    minx, miny = transformer.transform(extent["west"], extent["south"])
+    maxx, maxy = transformer.transform(extent["east"], extent["north"])
     lat = (maxy + miny) / 2
     lon = (maxx + minx) / 2
     location = f"lat={lat:.2f}, lon={lon:.2f}"
@@ -157,7 +157,7 @@ def plot_worldcereal_seasons(
 
 
 def retrieve_worldcereal_seasons(
-    extent: BoundingBoxExtent,
+    extent: Dict[str, Any],
     seasons: List[str] = ["s1", "s2"],
     plot: bool = True,
 ):
@@ -166,8 +166,8 @@ def retrieve_worldcereal_seasons(
 
     Parameters
     ----------
-    extent : BoundingBoxExtent
-        extent for which to load seasonality
+    extent : dict
+        bbox dict (west, south, east, north, crs) for which to load seasonality
     seasons : List[str], optional
         seasons to load, by default s1 and s2
     plot : bool, optional
@@ -183,9 +183,9 @@ def retrieve_worldcereal_seasons(
     # Get the start and end date for each season
     for idx, season in enumerate(seasons):
         logger.info(f"Retrieving WorldCereal season '{season}' for the given extent")
-        seasonal_extent = get_season_dates_for_extent(extent, 2021, f"tc-{season}")
-        sos = pd.to_datetime(seasonal_extent.start_date)
-        eos = pd.to_datetime(seasonal_extent.end_date)
+        start, end = get_season_dates_for_extent(extent, 2021, f"tc-{season}")
+        sos = pd.to_datetime(start)
+        eos = pd.to_datetime(end)
         results[season] = (sos, eos)
 
     # Plot the seasons if requested

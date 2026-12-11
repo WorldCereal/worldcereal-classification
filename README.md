@@ -62,7 +62,6 @@ In its most simple form, a cropland mask can be generated with just a few lines 
 
 ```python
 import geopandas as gpd
-from openeo_gfmap import TemporalContext
 from shapely.geometry import box
 
 from worldcereal.job import WorldCerealTask
@@ -78,7 +77,7 @@ aoi_gdf = gpd.GeoDataFrame(
 aoi_gdf["id"] = "aoi" 
 
 # Specify the temporal extent (for cropland, this has to be a full year)
-temporal_extent = TemporalContext("2022-11-01", "2023-10-31")
+temporal_extent = ["2022-11-01", "2023-10-31"]
 
 # Build the job parameters
 params: WorldCerealJobParams = {
@@ -97,10 +96,10 @@ This can easily be extended to also generate a crop type map based on your custo
 
 ```python
 # For crop type classification you must supply at least one season window that
-# covers the growing season of interest.  Each window is a TemporalContext
+# covers the growing season of interest.  Each window is a [start, end] pair
 # keyed by an arbitrary season identifier.
 season_specifications = {
-    "tc-s1": TemporalContext("2022-11-01", "2023-04-30"),
+    "tc-s1": ["2022-11-01", "2023-04-30"],
 }
 
 # You can point to your own crop-type head (a .zip artifact) trained with the

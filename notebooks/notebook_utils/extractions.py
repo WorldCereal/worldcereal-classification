@@ -17,7 +17,6 @@ from loguru import logger
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from openeo.extra.job_management import CsvJobDatabase
-from openeo_gfmap.manager.job_splitters import load_s2_grid
 from prometheo.utils import DEFAULT_SEED
 from shapely.geometry import Polygon, box
 from tabulate import tabulate
@@ -37,6 +36,7 @@ from worldcereal.utils.refdata import (
     query_private_extractions,
     query_public_extractions,
 )
+from worldcereal.utils.s2_grid import load_s2_grid
 
 from .job_manager import notebook_logger
 

@@ -148,3 +148,13 @@ listed modules. The rest of `tests/worldcerealtests` passes (network-only tests 
 
 **Done when:** `grep -r openeo_gfmap` returns only `trainings_deprecated/` and this file. A fresh env without
 gfmap runs the full test suite.
+
+**Phase 3 status (done):**
+- `openeo-gfmap` removed from `pyproject.toml`. Remaining references: `trainings_deprecated/`, this file,
+  "Vendored from" docstrings and the golden-graph test docstring.
+- STAC `LICENSE`, `LICENSE_LINK`, `STAC_EXTENSIONS`, `SUMMARIES` moved to `worldcereal.stac.constants`;
+  `split_collection_by_epsg` inlined in `scripts/stac/split_catalogue.py`.
+- `notebook_utils` season windows are `[start, end]` string lists, bboxes are dicts with an int EPSG `crs`.
+- Notebooks: `cdse_connection()` -> `openeo.connect("openeo.dataspace.copernicus.eu").authenticate_oidc()`,
+  `TemporalContext` -> list, `BoundingBoxExtent` -> dict, `.to_datetime()` / `.start_date` replaced.
+- No UDP script imported gfmap; UDP graphs are covered by the unchanged golden snapshots.

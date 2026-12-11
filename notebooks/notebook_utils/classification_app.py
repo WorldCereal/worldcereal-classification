@@ -50,7 +50,6 @@ from notebook_utils.job_manager import run_worldcereal_task_notebook
 from notebook_utils.production import merge_maps
 from notebook_utils.seasons import retrieve_worldcereal_seasons, valid_time_distribution
 from notebook_utils.visualization import visualize_products
-from openeo_gfmap import BoundingBoxExtent, TemporalContext
 from shapely import wkt as shapely_wkt
 from shapely.geometry import box as shapely_box
 from tabulate import tabulate
@@ -112,9 +111,9 @@ class WorldCerealClassificationApp:
         self.aoi_name_from_file: str = ""  # AOI name parsed from a loaded filename
 
         # Tab 3 variables
-        self.processing_period: Optional[TemporalContext] = None
+        self.processing_period: Optional[List[str]] = None
         self.tab3_aoi_gdf = None  # AOI derived from loaded extractions
-        self.season_window: Optional[TemporalContext] = None
+        self.season_window: Optional[List[str]] = None
         self.season_id: Optional[str] = None
 
         # Path to resulting files
@@ -134,8 +133,8 @@ class WorldCerealClassificationApp:
         self.tab5_df: Optional[pd.DataFrame] = None
         self.tab7_head_url: Optional[str] = None
         self.tab7_seasonal_model_url: Optional[str] = None
-        self.tab8_processing_period: Optional[TemporalContext] = None
-        self.tab8_season_window: Optional[TemporalContext] = None
+        self.tab8_processing_period: Optional[List[str]] = None
+        self.tab8_season_window: Optional[List[str]] = None
         self.tab8_results: Optional[Path] = None
         self.tab8_seasonal_model_url: Optional[str] = None
         self.tab8_landcover_head_url: Optional[str] = None
@@ -1182,8 +1181,8 @@ class WorldCerealClassificationApp:
         if self.season_id:
             parts.append(self.season_id)
         if self.season_window is not None:
-            start = self.season_window.start_date.replace("-", "")
-            end = self.season_window.end_date.replace("-", "")
+            start = self.season_window[0].replace("-", "")
+            end = self.season_window[1].replace("-", "")
             parts.append(f"{start}-{end}")
         return "_".join(parts)
 
@@ -1248,8 +1247,8 @@ class WorldCerealClassificationApp:
         aoi_map._set_geojson_layer_from_gdf(aoi_map.get_gdf())
         self.tab3_aoi_gdf = aoi_map.get_gdf()
 
-    def _gdf_to_utm_bbox(self, gdf) -> "Optional[BoundingBoxExtent]":
-        """Convert a GeoDataFrame to a UTM BoundingBoxExtent for seasons retrieval."""
+    def _gdf_to_utm_bbox(self, gdf) -> Optional[Dict[str, Any]]:
+        """Convert a GeoDataFrame to a UTM bbox dict for seasons retrieval."""
         try:
             if gdf is None or gdf.empty:
                 return None
@@ -1262,13 +1261,13 @@ class WorldCerealClassificationApp:
             crs = bounds_gdf.estimate_utm_crs()
             epsg = int(crs.to_epsg())
             bbox_utm = bounds_gdf.to_crs(crs).total_bounds
-            return BoundingBoxExtent(
-                west=float(bbox_utm[0]),
-                south=float(bbox_utm[1]),
-                east=float(bbox_utm[2]),
-                north=float(bbox_utm[3]),
-                epsg=epsg,
-            )
+            return {
+                "west": float(bbox_utm[0]),
+                "south": float(bbox_utm[1]),
+                "east": float(bbox_utm[2]),
+                "north": float(bbox_utm[3]),
+                "crs": epsg,
+            }
         except Exception:
             return None
 
@@ -2351,7 +2350,7 @@ class WorldCerealClassificationApp:
                 self.season_window = season_window
                 print(
                     f"Parsed season: {season_id} "
-                    f"({season_window.start_date} – {season_window.end_date})"
+                    f"({season_window[0]} – {season_window[1]})"
                 )
             else:
                 print(
@@ -2886,7 +2885,7 @@ class WorldCerealClassificationApp:
                 )
                 return
             print(
-                f"Parsed season ID: {self.season_id}, season window: {self.season_window.start_date} to {self.season_window.end_date}"
+                f"Parsed season ID: {self.season_id}, season window: {self.season_window[0]} to {self.season_window[1]}"
             )
             # Also extract AOI from filename: parts between 'trainingdf' prefix and season_id
             parts = path.stem.split("_")
@@ -2908,7 +2907,7 @@ class WorldCerealClassificationApp:
     def _parse_season_info_from_filename(
         self,
         filename: str,
-    ) -> Tuple[Optional[str], Optional[TemporalContext]]:
+    ) -> Tuple[Optional[str], Optional[List[str]]]:
         """Parse season ID and window from a training dataframe filename."""
         try:
             parts = filename.split("_")
@@ -2923,7 +2922,7 @@ class WorldCerealClassificationApp:
                     season_end = pd.to_datetime(m.group(2), format="%Y%m%d").strftime(
                         "%Y-%m-%d"
                     )
-                    return season_id, TemporalContext(season_start, season_end)
+                    return season_id, [season_start, season_end]
             return None, None
         except (IndexError, ValueError):
             return None, None
@@ -3415,7 +3414,7 @@ class WorldCerealClassificationApp:
                 )
                 return
             print(
-                f"Parsed season ID: {self.season_id}, season window: {self.season_window.start_date} to {self.season_window.end_date}"
+                f"Parsed season ID: {self.season_id}, season window: {self.season_window[0]} to {self.season_window[1]}"
             )
             print(f"Embeddings loaded: {path}")
         self.embeddings_df_path = path
@@ -3784,7 +3783,7 @@ class WorldCerealClassificationApp:
                 )
                 return
             print(
-                f"Parsed season ID: {self.season_id}, season window: {self.season_window.start_date} to {self.season_window.end_date}"
+                f"Parsed season ID: {self.season_id}, season window: {self.season_window[0]} to {self.season_window[1]}"
             )
 
             print(f"Torch head archive loaded from: {path}")
@@ -3814,10 +3813,14 @@ class WorldCerealClassificationApp:
                 if not self._needs_cdse_authentication():
                     # A cached refresh token exists — reconnect silently using it
                     try:
-                        from openeo_gfmap.backend import cdse_connection
+                        import openeo
+
+                        from worldcereal.job import CDSE_BACKEND_URL
 
                         print("Reconnecting to CDSE using cached refresh token...")
-                        self.cdse_connection = cdse_connection()
+                        self.cdse_connection = openeo.connect(
+                            CDSE_BACKEND_URL
+                        ).authenticate_oidc()
                     except Exception as _auth_exc:
                         self.cdse_connection = None
                         print(f"Auto-reconnect failed: {_auth_exc}")
@@ -4532,8 +4535,8 @@ class WorldCerealClassificationApp:
         selection = season_slider_obj.get_selection()
         self.tab8_processing_period = selection.processing_period
         self.tab8_season_window = selection.season_window
-        season_start = pd.Timestamp(self.tab8_season_window.start_date)
-        season_end = pd.Timestamp(self.tab8_season_window.end_date)
+        season_start = pd.Timestamp(self.tab8_season_window[0])
+        season_end = pd.Timestamp(self.tab8_season_window[1])
         season_extent = (
             f"{season_start.strftime('%Y%m%d')}-{season_end.strftime('%Y%m%d')}"
         )
@@ -5439,7 +5442,7 @@ class WorldCerealClassificationApp:
             else:
                 season_hint.layout.display = "block"
                 if self.season_window is not None:
-                    window_dt = self.season_window.to_datetime()
+                    window_dt = pd.to_datetime(self.season_window)
                     hint_start = window_dt[0].strftime("%d %b")
                     hint_end = window_dt[1].strftime("%d %b")
                     season_hint.value = (
@@ -5475,8 +5478,8 @@ class WorldCerealClassificationApp:
             if season_slider_output is not None:
                 # Preserve the trained-model start/end months but shift the year
                 # so the processing period always ends in 2025.
-                ws = pd.Timestamp(self.season_window.start_date)
-                we = pd.Timestamp(self.season_window.end_date)
+                ws = pd.Timestamp(self.season_window[0])
+                we = pd.Timestamp(self.season_window[1])
                 end_year = 2025
                 start_year = 2025 if ws.month <= we.month else 2024
                 adj_end = (
@@ -5485,10 +5488,10 @@ class WorldCerealClassificationApp:
                     - pd.DateOffset(days=1)
                 )
                 adj_start = pd.Timestamp(start_year, ws.month, 1)
-                adjusted_window = TemporalContext(
+                adjusted_window = [
                     adj_start.strftime("%Y-%m-%d"),
                     adj_end.strftime("%Y-%m-%d"),
-                )
+                ]
                 season_slider_output.clear_output()
                 with season_slider_output:
                     new_slider = date_slider(initial_window=adjusted_window)
@@ -5817,12 +5820,12 @@ class WorldCerealClassificationApp:
         return first_part if first_part in valid else None
 
     def _format_season_window_label(
-        self, season_window: Optional[TemporalContext]
+        self, season_window: Optional[List[str]]
     ) -> str:
         if season_window is None:
             return "season_unknown"
-        start = str(season_window.start_date).replace("-", "")
-        end = str(season_window.end_date).replace("-", "")
+        start = str(season_window[0]).replace("-", "")
+        end = str(season_window[1]).replace("-", "")
         return f"{start}_{end}"
 
     @staticmethod

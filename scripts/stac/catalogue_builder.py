@@ -14,12 +14,6 @@ from typing import Any, List
 import mepsy  # Installable from the repository https://git.vito.be/projects/TAP-VEGTEAM/repos/mepsy/browse
 import pystac
 import xarray as xr
-from openeo_gfmap.stac.constants import (
-    LICENSE,
-    LICENSE_LINK,
-    STAC_EXTENSIONS,
-    SUMMARIES,
-)
 from pyproj import CRS, Transformer
 from shapely import box, to_geojson
 from shapely.ops import transform
@@ -30,6 +24,10 @@ from worldcereal.stac.constants import (
     COLLECTION_REGEXES,
     CONSTELLATION_NAMES,
     ITEM_ASSETS,
+    LICENSE,
+    LICENSE_LINK,
+    STAC_EXTENSIONS,
+    SUMMARIES,
     ExtractionCollection,
 )
 

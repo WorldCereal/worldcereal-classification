@@ -5,8 +5,6 @@ import argparse
 from pathlib import Path
 from typing import Dict, Optional, Union
 
-from openeo_gfmap import Backend
-
 from worldcereal.extract.common import run_extractions
 from worldcereal.stac.constants import ExtractionCollection
 
@@ -26,7 +24,6 @@ def main(
     parallel_jobs: int = 2,
     restart_failed: bool = False,
     extract_value: int = 0,
-    backend=Backend.CDSE,
     write_stac_api: bool = False,
     check_existing_extractions: bool = False,
     image_name: Optional[str] = None,
@@ -72,8 +69,6 @@ def main(
     extract_value : int, optional
         All samples with an "extract" value equal or larger than this one, will be extracted, by default 0
         so all samples will be extracted
-    backend : openeo_gfmap.Backend, optional
-        cloud backend where to run the extractions, by default Backend.CDSE
     write_stac_api : bool, optional
         Save metadata of extractions to STAC API (requires authentication), by default False
     check_existing_extractions : bool, optional
@@ -124,7 +119,6 @@ def main(
         parallel_jobs=parallel_jobs,
         restart_failed=restart_failed,
         extract_value=extract_value,
-        backend=backend,
         write_stac_api=write_stac_api,
         check_existing_extractions=check_existing_extractions,
     )
@@ -252,7 +246,6 @@ if __name__ == "__main__":
         parallel_jobs=args.parallel_jobs,
         restart_failed=args.restart_failed,
         extract_value=args.extract_value,
-        backend=Backend.CDSE,
         write_stac_api=args.write_stac_api,
         check_existing_extractions=args.check_existing_extractions,
         image_name=args.image_name,

@@ -189,6 +189,38 @@ SENTINEL2_ASSET = pystac.extensions.item_assets.AssetDefinition(
 
 METEO_ASSET = pystac.extensions.item_assets.AssetDefinition({})
 
+LICENSE = "CC-BY-4.0"
+LICENSE_LINK = pystac.Link(
+    rel="license",
+    target="https://spdx.org/licenses/CC-BY-4.0.html",
+    media_type=pystac.MediaType.HTML,
+    title="Creative Commons Attribution 4.0 International License",
+)
+STAC_EXTENSIONS = [
+    "https://stac-extensions.github.io/eo/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+    "https://stac-extensions.github.io/processing/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+]
+SUMMARIES = {
+    "sentinel2": pystac.summaries.Summaries(
+        {
+            "constellation": ["sentinel-2"],
+            "platform": ["sentinel-2a", "sentinel-2b"],
+            "instruments": ["msi"],
+            "gsd": [10, 20, 60],
+        }
+    ),
+    "sentinel1": pystac.summaries.Summaries(
+        {
+            "constellation": ["sentinel-1"],
+            "platform": ["sentinel-1a", "sentinel-1b"],
+            "instruments": ["c-sar"],
+            "gsd": [20],
+        }
+    ),
+}
+
 
 COLLECTION_IDS = {
     ExtractionCollection.PATCH_SENTINEL1: "SENTINEL1-EXTRACTION",

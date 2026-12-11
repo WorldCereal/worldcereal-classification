@@ -1,19 +1,18 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional, Sequence
+from typing import List, Optional, Sequence
 
 import ipywidgets as widgets
 import pandas as pd
 from IPython.core.display import HTML as core_HTML
 from IPython.display import display
 from loguru import logger
-from openeo_gfmap import TemporalContext
 
 
 @dataclass(frozen=True)
 class SeasonSelection:
-    season_window: TemporalContext
-    processing_period: TemporalContext
+    season_window: List[str]
+    processing_period: List[str]
 
 
 class date_slider:
@@ -39,7 +38,7 @@ class date_slider:
         year_selector_initial: Optional[int] = None,
         year_selector_months_before: int = 6,
         year_selector_months_after: int = 6,
-        initial_window: Optional[TemporalContext] = None,
+        initial_window: Optional[Sequence[str]] = None,
     ):
         self.show_year = show_year
         self.max_window_months = max(1, max_window_months)
@@ -68,8 +67,8 @@ class date_slider:
         self._current_span_months: Optional[int] = None
         if initial_window is not None:
             try:
-                ws = pd.Timestamp(initial_window.start_date)
-                we = pd.Timestamp(initial_window.end_date)
+                ws = pd.Timestamp(initial_window[0])
+                we = pd.Timestamp(initial_window[1])
                 # The slider uses an exclusive-end convention: the end handle
                 # sits at the first day of the month *after* the last included
                 # month, so add one month to the season-end month.
@@ -360,8 +359,8 @@ class date_slider:
     def get_selected_dates(self):
         logger.info(
             "Processing period derived from season window: {} to {}",
-            self._processing_period.start_date,
-            self._processing_period.end_date,
+            self._processing_period[0],
+            self._processing_period[1],
         )
         return self._processing_period
 
@@ -396,12 +395,12 @@ class date_slider:
         processing_start = processing_start_month
         processing_end = season_end
 
-        self._season_window = TemporalContext(
+        self._season_window = [
             season_start.strftime("%Y-%m-%d"), season_end.strftime("%Y-%m-%d")
-        )
-        self._processing_period = TemporalContext(
+        ]
+        self._processing_period = [
             processing_start.strftime("%Y-%m-%d"), processing_end.strftime("%Y-%m-%d")
-        )
+        ]
 
         season_range = [
             (
