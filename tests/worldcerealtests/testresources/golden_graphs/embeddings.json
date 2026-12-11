@@ -1,0 +1,912 @@
+{
+  "aggregatetemporalperiod1": {
+    "arguments": {
+      "data": {
+        "from_node": "mask1"
+      },
+      "dimension": "t",
+      "period": "month",
+      "reducer": {
+        "process_graph": {
+          "median1": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              }
+            },
+            "process_id": "median",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "aggregate_temporal_period"
+  },
+  "aggregatetemporalperiod2": {
+    "arguments": {
+      "data": {
+        "from_node": "renamelabels3"
+      },
+      "dimension": "t",
+      "period": "month",
+      "reducer": {
+        "process_graph": {
+          "mean1": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              }
+            },
+            "process_id": "mean",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "aggregate_temporal_period"
+  },
+  "apply1": {
+    "arguments": {
+      "data": {
+        "from_node": "renamelabels1"
+      },
+      "process": {
+        "process_graph": {
+          "linearscalerange1": {
+            "arguments": {
+              "inputMax": 65534,
+              "inputMin": 0,
+              "outputMax": 65534,
+              "outputMin": 0,
+              "x": {
+                "from_parameter": "x"
+              }
+            },
+            "process_id": "linear_scale_range",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "apply"
+  },
+  "apply2": {
+    "arguments": {
+      "data": {
+        "from_node": "aggregatetemporalperiod1"
+      },
+      "process": {
+        "process_graph": {
+          "linearscalerange2": {
+            "arguments": {
+              "inputMax": 65534,
+              "inputMin": 0,
+              "outputMax": 65534,
+              "outputMin": 0,
+              "x": {
+                "from_parameter": "x"
+              }
+            },
+            "process_id": "linear_scale_range",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "apply"
+  },
+  "apply3": {
+    "arguments": {
+      "data": {
+        "from_node": "applydimension1"
+      },
+      "process": {
+        "process_graph": {
+          "linearscalerange3": {
+            "arguments": {
+              "inputMax": 65534,
+              "inputMin": 1,
+              "outputMax": 65534,
+              "outputMin": 1,
+              "x": {
+                "from_parameter": "x"
+              }
+            },
+            "process_id": "linear_scale_range",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "apply"
+  },
+  "apply4": {
+    "arguments": {
+      "data": {
+        "from_node": "resamplecubespatial1"
+      },
+      "process": {
+        "process_graph": {
+          "linearscalerange4": {
+            "arguments": {
+              "inputMax": 65534,
+              "inputMin": 0,
+              "outputMax": 65534,
+              "outputMin": 0,
+              "x": {
+                "from_parameter": "x"
+              }
+            },
+            "process_id": "linear_scale_range",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "apply"
+  },
+  "apply5": {
+    "arguments": {
+      "data": {
+        "from_node": "reducedimension3"
+      },
+      "process": {
+        "process_graph": {
+          "divide3": {
+            "arguments": {
+              "x": {
+                "from_node": "subtract1"
+              },
+              "y": 0.0002
+            },
+            "process_id": "divide",
+            "result": true
+          },
+          "subtract1": {
+            "arguments": {
+              "x": {
+                "from_parameter": "x"
+              },
+              "y": -6
+            },
+            "process_id": "subtract"
+          }
+        }
+      }
+    },
+    "process_id": "apply"
+  },
+  "apply6": {
+    "arguments": {
+      "data": {
+        "from_node": "apply5"
+      },
+      "process": {
+        "process_graph": {
+          "linearscalerange5": {
+            "arguments": {
+              "inputMax": 65534,
+              "inputMin": 0,
+              "outputMax": 65534,
+              "outputMin": 0,
+              "x": {
+                "from_parameter": "x"
+              }
+            },
+            "process_id": "linear_scale_range",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "apply"
+  },
+  "applydimension1": {
+    "arguments": {
+      "data": {
+        "from_node": "aggregatetemporalperiod2"
+      },
+      "dimension": "bands",
+      "process": {
+        "process_graph": {
+          "add1": {
+            "arguments": {
+              "x": {
+                "from_node": "multiply1"
+              },
+              "y": 83.0
+            },
+            "process_id": "add"
+          },
+          "add2": {
+            "arguments": {
+              "x": {
+                "from_node": "multiply2"
+              },
+              "y": 83.0
+            },
+            "process_id": "add"
+          },
+          "arraycreate1": {
+            "arguments": {
+              "data": [
+                {
+                  "from_node": "power1"
+                },
+                {
+                  "from_node": "power2"
+                }
+              ]
+            },
+            "process_id": "array_create",
+            "result": true
+          },
+          "arrayelement1": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              },
+              "index": 0
+            },
+            "process_id": "array_element"
+          },
+          "arrayelement2": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              },
+              "index": 1
+            },
+            "process_id": "array_element"
+          },
+          "divide1": {
+            "arguments": {
+              "x": {
+                "from_node": "add1"
+              },
+              "y": 20.0
+            },
+            "process_id": "divide"
+          },
+          "divide2": {
+            "arguments": {
+              "x": {
+                "from_node": "add2"
+              },
+              "y": 20.0
+            },
+            "process_id": "divide"
+          },
+          "log1": {
+            "arguments": {
+              "base": 10,
+              "x": {
+                "from_node": "arrayelement1"
+              }
+            },
+            "process_id": "log"
+          },
+          "log2": {
+            "arguments": {
+              "base": 10,
+              "x": {
+                "from_node": "arrayelement2"
+              }
+            },
+            "process_id": "log"
+          },
+          "multiply1": {
+            "arguments": {
+              "x": 10.0,
+              "y": {
+                "from_node": "log1"
+              }
+            },
+            "process_id": "multiply"
+          },
+          "multiply2": {
+            "arguments": {
+              "x": 10.0,
+              "y": {
+                "from_node": "log2"
+              }
+            },
+            "process_id": "multiply"
+          },
+          "power1": {
+            "arguments": {
+              "base": 10,
+              "p": {
+                "from_node": "divide1"
+              }
+            },
+            "process_id": "power"
+          },
+          "power2": {
+            "arguments": {
+              "base": 10,
+              "p": {
+                "from_node": "divide2"
+              }
+            },
+            "process_id": "power"
+          }
+        }
+      }
+    },
+    "process_id": "apply_dimension"
+  },
+  "applyneighborhood1": {
+    "arguments": {
+      "data": {
+        "from_node": "filterbbox1"
+      },
+      "overlap": [
+        {
+          "dimension": "x",
+          "unit": "px",
+          "value": 0
+        },
+        {
+          "dimension": "y",
+          "unit": "px",
+          "value": 0
+        }
+      ],
+      "process": {
+        "process_graph": {
+          "runudf1": {
+            "arguments": {
+              "context": {
+                "compile_presto": false,
+                "presto_model_url": "https://s3.waw3-1.cloudferro.com/project_dependencies/worldcereal/WorldCereal-PRESTO-GLO_LC10CT24_LINEAR_FROMSSL_HARDNEGV3_NEWEXTV1-month-augment-balance=TruePerBin-SpatialBinH3L1-effective-ema0.5-clamp=0.1-4.0-Full-ckpt=regional_mean_f1-run=202608211601.zip",
+                "rescale_s1": false,
+                "target_date": null,
+                "temporal_prediction": false
+              },
+              "data": {
+                "from_parameter": "data"
+              },
+              "runtime": "Python",
+              "udf": "\"\"\"openEO UDF to compute Presto/Prometheo features.\"\"\"\n\nimport copy\nimport functools\nimport logging\nimport random\nimport sys\nimport urllib.request\nimport zipfile\nfrom pathlib import Path\nfrom typing import Optional, Tuple\n\nimport numpy as np\nimport xarray as xr\nfrom openeo.metadata import CollectionMetadata\nfrom openeo.udf import XarrayDataCube\nfrom openeo.udf.udf_data import UdfData\nfrom pyproj import Transformer\nfrom scipy.ndimage import (\n    convolve,\n    zoom,\n)\n\nsys.path.append(\"feature_deps\")\n\n\nimport torch  # noqa: E402\n\nPROMETHEO_WHL_URL = \"https://s3.waw3-1.cloudferro.com/project_dependencies/worldcereal/prometheo-0.1.6-py3-none-any.whl\"\n\nGFMAP_BAND_MAPPING = {\n    \"S2-L2A-B02\": \"B2\",\n    \"S2-L2A-B03\": \"B3\",\n    \"S2-L2A-B04\": \"B4\",\n    \"S2-L2A-B05\": \"B5\",\n    \"S2-L2A-B06\": \"B6\",\n    \"S2-L2A-B07\": \"B7\",\n    \"S2-L2A-B08\": \"B8\",\n    \"S2-L2A-B8A\": \"B8A\",\n    \"S2-L2A-B11\": \"B11\",\n    \"S2-L2A-B12\": \"B12\",\n    \"S1-SIGMA0-VH\": \"VH\",\n    \"S1-SIGMA0-VV\": \"VV\",\n    \"AGERA5-TMEAN\": \"temperature_2m\",\n    \"AGERA5-PRECIP\": \"total_precipitation\",\n}\n\nS1_INPUT_BANDS = [\"S1-SIGMA0-VV\", \"S1-SIGMA0-VH\"]\nNODATA_VALUE = 65535\nLAT_HARMONIZED_NAME = \"GEO-LAT\"\nLON_HARMONIZED_NAME = \"GEO-LON\"\nEPSG_HARMONIZED_NAME = \"GEO-EPSG\"\n\n\nlogger = logging.getLogger(__name__)\n\n\n@functools.lru_cache(maxsize=1)\ndef unpack_prometheo_wheel(wheel_url: str):\n    destination_dir = Path.cwd() / \"dependencies\" / \"prometheo\"\n    destination_dir.mkdir(exist_ok=True, parents=True)\n\n    # Downloads the wheel file\n    modelfile, _ = urllib.request.urlretrieve(\n        wheel_url, filename=Path.cwd() / Path(wheel_url).name\n    )\n    with zipfile.ZipFile(modelfile, \"r\") as zip_ref:\n        zip_ref.extractall(destination_dir)\n    return destination_dir\n\n\n@functools.lru_cache(maxsize=1)\ndef compile_encoder(presto_encoder):\n    \"\"\"Helper function that compiles the encoder of a Presto model\n    and performs a warm-up on dummy data. The lru_cache decorator\n    ensures caching on compute nodes to be able to actually benefit\n    from the compilation process.\n\n    Parameters\n    ----------\n    presto_encoder : nn.Module\n        Encoder part of Presto model to compile\n\n    \"\"\"\n\n    presto_encoder = torch.compile(presto_encoder)  # type: ignore\n\n    for _ in range(3):\n        presto_encoder(\n            torch.rand((1, 12, 17)),\n            torch.ones((1, 12)).long(),\n            torch.rand(1, 2),\n        )\n\n    return presto_encoder\n\n\ndef select_timestep_from_temporal_features(\n    features: xr.DataArray, target_date: Optional[str] = None\n) -> xr.DataArray:\n    \"\"\"Select a specific timestep from temporal features based on target date.\n\n    Parameters\n    ----------\n    features : xr.DataArray\n        Temporal features with time dimension preserved.\n    target_date : str, optional\n        Target date in ISO format (YYYY-MM-DD). If None, selects middle timestep.\n\n    Returns\n    -------\n    xr.DataArray\n        Features for the selected timestep with time dimension removed.\n    \"\"\"\n    if target_date is None:\n        # Select middle timestep\n        mid_idx = len(features.t) // 2\n        features = features.isel(t=mid_idx)\n    else:\n        # Parse target date and find closest timestep\n        target_datetime = np.datetime64(target_date)\n\n        # Check if target_datetime is within the temporal extent of features\n        min_time = features.t.min().values\n        max_time = features.t.max().values\n\n        if target_datetime < min_time or target_datetime > max_time:\n            raise ValueError(\n                f\"Target date {target_date} is outside the temporal extent of features. \"\n                f\"Available time range: {min_time} to {max_time}\"\n            )\n\n        # Find closest timestep\n        features = features.sel(t=target_datetime, method=\"nearest\")\n\n    return features\n\n\ndef extract_presto_embeddings(\n    inarr: xr.DataArray, parameters: dict, epsg: int\n) -> xr.DataArray:\n    \"\"\"Executes the feature extraction process on the input array.\"\"\"\n\n    if epsg is None:\n        raise ValueError(\n            \"EPSG code is required for Presto feature extraction, but was \"\n            \"not correctly initialized.\"\n        )\n    if \"presto_model_url\" not in parameters:\n        raise ValueError('Missing required parameter \"presto_model_url\"')\n\n    presto_model_url_raw = parameters.get(\"presto_model_url\")\n    if not isinstance(presto_model_url_raw, str) or not presto_model_url_raw:\n        raise ValueError(\n            'Parameter \"presto_model_url\" must be provided as a non-empty string'\n        )\n    presto_model_url = presto_model_url_raw\n    logger.info(f'Loading Presto model from \"{presto_model_url}\"')\n    prometheo_wheel_url = parameters.get(\"prometheo_wheel_url\", PROMETHEO_WHL_URL)\n    logger.info(f'Loading Prometheo wheel from \"{prometheo_wheel_url}\"')\n\n    ignore_dependencies = parameters.get(\"ignore_dependencies\", False)\n    if ignore_dependencies:\n        logger.info(\n            \"`ignore_dependencies` flag is set to True. Make sure that \"\n            \"Presto and its dependencies are available on the runtime \"\n            \"environment\"\n        )\n\n    # The below is required to avoid flipping of the result\n    # when running on OpenEO backend!\n    inarr = inarr.transpose(\n        \"bands\", \"t\", \"x\", \"y\"\n    )  # Presto/Prometheo expects xy dimension order\n\n    # Change the band names\n    new_band_names = [GFMAP_BAND_MAPPING.get(b.item(), b.item()) for b in inarr.bands]\n    inarr = inarr.assign_coords(bands=new_band_names)\n\n    # Log pixel statistics\n    total_pixels = inarr.size\n    num_nan_pixels = np.isnan(inarr.values).sum()\n    num_zero_pixels = (inarr.values == 0).sum()\n    num_nodatavalue_pixels = (inarr.values == 65535).sum()\n    logger.info(\"Band names: \" + \", \".join(inarr.bands.values))\n    logger.debug(\n        f\"Array dtype: {inarr.dtype}, \"\n        f\"Array size: {inarr.shape}, total pixels: {total_pixels}, \"\n        f\"Pixel statistics: NaN pixels = {num_nan_pixels} \"\n        f\"({num_nan_pixels / total_pixels * 100:.2f}%), \"\n        f\"0 pixels = {num_zero_pixels} \"\n        f\"({num_zero_pixels / total_pixels * 100:.2f}%), \"\n        f\"NODATAVALUE pixels = {num_nodatavalue_pixels} \"\n        f\"({num_nodatavalue_pixels / total_pixels * 100:.2f}%)\"\n    )\n\n    # Log mean value (ignoring NaNs) per band\n    for band in inarr.bands.values:\n        band_data = inarr.sel(bands=band).values\n        mean_value = np.nanmean(band_data)\n        logger.debug(f\"Band '{band}': Mean value (ignoring NaNs) = {mean_value:.2f}\")\n\n    # Handle NaN values in Presto compatible way\n    inarr = inarr.fillna(65535)\n\n    if not ignore_dependencies:\n        # Unzip the Presto dependencies on the backend\n        logger.info(\"Unpacking prometheo wheel\")\n        deps_dir = unpack_prometheo_wheel(prometheo_wheel_url)\n\n        logger.info(\"Appending dependencies\")\n        sys.path.append(str(deps_dir))\n\n    batch_size = parameters.get(\"batch_size\", 256)\n    temporal_prediction = parameters.get(\"temporal_prediction\", False)\n    target_date = parameters.get(\"target_date\", None)\n    logger.info(\n        (\n            f\"Extracting Presto features with batch size {batch_size}, \"\n            f\"temporal_prediction={temporal_prediction}, \"\n            f\"target_date={target_date}\"\n        )\n    )\n\n    # TODO: compile_presto not used for now?\n    # compile_presto = parameters.get(\"compile_presto\", False)\n    # self.logger.info(f\"Compile presto: {compile_presto}\")\n\n    logger.info(\"Loading Presto model for inference\")\n\n    if presto_model_url.endswith(\".zip\"):\n        from worldcereal.utils.models import load_model_artifact\n\n        # Use load model artifact functionality to get path to model weights file\n        model_artifact = load_model_artifact(\n            presto_model_url,\n            encoder_only=True,\n        )\n        presto_model_url = str(model_artifact.checkpoint_path)\n\n    # TODO: try to take run_model_inference from worldcereal\n    from prometheo.datasets.worldcereal import run_model_inference\n    from prometheo.models import Presto\n    from prometheo.models.pooling import PoolingMethods\n    from prometheo.models.presto.wrapper import load_presto_weights\n\n    presto_model = Presto()\n    presto_model = load_presto_weights(presto_model, presto_model_url)\n\n    logger.info(\"Extracting presto features\")\n    # Check if we have the expected 12 timesteps\n    if len(inarr.t) != 12:\n        raise ValueError(f\"Can only run Presto on 12 timesteps, got: {len(inarr.t)}\")\n\n    # Determine pooling method based on temporal_prediction parameter\n    pooling_method = (\n        PoolingMethods.TIME if temporal_prediction else PoolingMethods.GLOBAL\n    )\n    logger.info(f\"Using pooling method: {pooling_method}\")\n\n    features = run_model_inference(\n        inarr,\n        presto_model,\n        epsg=epsg,\n        batch_size=batch_size,\n        pooling_method=pooling_method,\n    )\n\n    # If temporal prediction, select specific timestep based on target_date\n    if temporal_prediction:\n        features = select_timestep_from_temporal_features(features, target_date)\n\n    features = features.transpose(\n        \"bands\", \"y\", \"x\"\n    )  # openEO expects yx order after the UDF\n\n    return features\n\n\n# ---------------------------------------------------------------------------\n# DEM helpers reused from the legacy pipeline\n# ---------------------------------------------------------------------------\n\n\nclass SlopeCalculator:\n    \"\"\"Utility that computes slope layers from DEM inputs.\"\"\"\n\n    @staticmethod\n    def compute(resolution: float, dem: np.ndarray) -> np.ndarray:\n        prepared = SlopeCalculator._prepare_dem_array(dem)\n        downsampled = SlopeCalculator._downsample_to_20m(prepared, resolution)\n        gradient = SlopeCalculator._compute_slope_gradient(downsampled)\n        return SlopeCalculator._upsample_to_original(gradient, dem.shape, resolution)\n\n    @staticmethod\n    def _prepare_dem_array(dem: np.ndarray) -> np.ndarray:\n        dem_arr = dem.astype(np.float32)\n        dem_arr[dem_arr == NODATA_VALUE] = np.nan\n        return SlopeCalculator._fill_nans(dem_arr)\n\n    @staticmethod\n    def _fill_nans(dem_arr: np.ndarray, max_iter: int = 2) -> np.ndarray:\n        if max_iter == 0 or not np.any(np.isnan(dem_arr)):\n            return dem_arr\n\n        mask = np.isnan(dem_arr)\n        roll_params = [(0, 1), (0, -1), (1, 0), (-1, 0)]\n        random.shuffle(roll_params)\n\n        for shift_x, shift_y in roll_params:\n            rolled = np.roll(dem_arr, shift_x, axis=0)\n            rolled = np.roll(rolled, shift_y, axis=1)\n            dem_arr[mask] = rolled[mask]\n\n        return SlopeCalculator._fill_nans(dem_arr, max_iter - 1)\n\n    @staticmethod\n    def _downsample_to_20m(dem_arr: np.ndarray, resolution: float) -> np.ndarray:\n        factor = int(20 / resolution)\n        if factor < 1 or factor % 2 != 0:\n            raise ValueError(\n                f\"Unsupported resolution for slope computation: {resolution}\"\n            )\n\n        x_size, y_size = dem_arr.shape\n        pad_x = (factor - (x_size % factor)) % factor\n        pad_y = (factor - (y_size % factor)) % factor\n        padded = np.pad(dem_arr, ((0, pad_x), (0, pad_y)), mode=\"reflect\")\n\n        reshaped = padded.reshape(\n            (x_size + pad_x) // factor, factor, (y_size + pad_y) // factor, factor\n        )\n        return np.nanmean(reshaped, axis=(1, 3))\n\n    @staticmethod\n    def _compute_slope_gradient(dem: np.ndarray) -> np.ndarray:\n        kernel_x = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]) / (8.0 * 20)\n        kernel_y = np.array([[-1, -2, -1], [0, 0, 0], [1, 2, 1]]) / (8.0 * 20)\n\n        dx = convolve(dem, kernel_x, mode=\"nearest\")\n        dy = convolve(dem, kernel_y, mode=\"nearest\")\n        gradient = np.sqrt(dx**2 + dy**2)\n        return np.arctan(gradient) * (180 / np.pi)\n\n    @staticmethod\n    def _upsample_to_original(\n        slope: np.ndarray, original_shape: Tuple[int, int], resolution: float\n    ) -> np.ndarray:\n        factor = int(20 / resolution)\n        slope_upsampled = zoom(slope, zoom=factor, order=1)\n\n        if original_shape[0] % 2 != 0:\n            slope_upsampled = slope_upsampled[:-1, :]\n        if original_shape[1] % 2 != 0:\n            slope_upsampled = slope_upsampled[:, :-1]\n\n        return slope_upsampled.astype(np.uint16)\n\n\nclass CoordinateTransformer:\n    \"\"\"Minimal helpers for resolution estimation and coordinate transforms.\"\"\"\n\n    @staticmethod\n    def get_resolution(arr: xr.DataArray, epsg: int) -> float:\n        if epsg == 4326:\n            transformer = Transformer.from_crs(4326, 3857, always_xy=True)\n            pts = [\n                transformer.transform(arr.x.values[i], arr.y.values[0])\n                for i in range(2)\n            ]\n            return abs(pts[1][0] - pts[0][0])\n        return abs(float(arr.x.values[1] - arr.x.values[0]))\n\n\nclass DataPreprocessor:\n    \"\"\"Apply harmonization/rescaling expected by the predictor builder.\"\"\"\n\n    @staticmethod\n    def validate_s1_backscatter(arr: xr.DataArray) -> xr.DataArray:\n        \"\"\"Validate S1 bands; keep compressed uint16 DN values untouched.\"\"\"\n        present = [b for b in S1_INPUT_BANDS if b in arr.bands.values]\n        if not present:\n            return arr\n        data = arr.sel(bands=present).values\n        valid_mask = data != NODATA_VALUE\n        if np.any(valid_mask):\n            DataPreprocessor._validate_s1_data(data[valid_mask].astype(np.float32))\n        return arr\n\n    @staticmethod\n    def _validate_s1_data(data: np.ndarray) -> None:\n        if data.min() < 1 or data.max() > NODATA_VALUE:\n            raise ValueError(\n                \"S1 data expected as uint16 in range 1-65535 before rescaling.\"\n            )\n\n    @staticmethod\n    def add_slope_band(arr: xr.DataArray, epsg: int) -> xr.DataArray:\n        if \"slope\" in arr.bands.values:\n            return arr\n        if \"COP-DEM\" not in arr.bands.values:\n            logger.warning(\"DEM band missing; slope band cannot be created.\")\n            return arr\n        resolution = CoordinateTransformer.get_resolution(arr.isel(t=0), epsg)\n        dem = arr.sel(bands=\"COP-DEM\").isel(t=0).values\n        slope = SlopeCalculator.compute(resolution, dem)\n        slope_da = (\n            xr.DataArray(\n                slope[None, :, :],\n                dims=(\"bands\", \"y\", \"x\"),\n                coords={\"bands\": [\"slope\"], \"y\": arr.y, \"x\": arr.x},\n            )\n            .expand_dims({\"t\": arr.t})\n            .astype(\"float32\")\n        )\n        return xr.concat([arr.astype(\"float32\"), slope_da], dim=\"bands\")\n\n\ndef _prepare_array(arr: xr.DataArray, epsg: int) -> xr.DataArray:\n    if \"bands\" not in arr.dims:\n        raise ValueError(\"Input DataArray must expose a 'bands' dimension\")\n    reordered = arr.transpose(\"bands\", \"t\", \"y\", \"x\")\n    # Values stay compressed uint16 DN; the predictor builder performs the\n    # single DN -> dB conversion. This only validates, does not rescale.\n    reordered = DataPreprocessor.validate_s1_backscatter(reordered)\n    renamed_bands = [\n        GFMAP_BAND_MAPPING.get(str(b), str(b)) for b in reordered.bands.values\n    ]\n    reordered = reordered.assign_coords(bands=renamed_bands)\n    reordered = reordered.transpose(\"bands\", \"t\", \"x\", \"y\")\n    reordered = DataPreprocessor.add_slope_band(reordered, epsg)\n    return reordered.fillna(NODATA_VALUE).astype(np.float32)\n\n\n# ---------------------------------------------------------------------------\n# openEO UDF integration hooks\n# ---------------------------------------------------------------------------\n\n\ndef _require_openeo_runtime() -> None:\n    sys.path.insert(0, \"feature_deps\")\n    sys.path.insert(0, \"worldcereallib\")\n    sys.path.insert(0, \"prometheolib\")\n\n    try:\n        import prometheo\n        import torch\n\n        import worldcereal\n\n        logger.debug(f\"Loading worldcereal from {worldcereal.__file__}\")\n        logger.debug(f\"Loading prometheo from {prometheo.__file__}\")\n        logger.debug(f\"Loading torch from {torch.__file__}\")\n    except ImportError as exc:\n        raise ImportError(\n            \"openEO UDF seasonal inference requires the worldcereal, prometheo, and loguru packages.\"\n        ) from exc\n\n\n# Below comes the actual UDF part\n\n\n# Apply the Feature Extraction UDF\ndef apply_udf_data(udf_data: UdfData) -> UdfData:\n    \"\"\"This is the actual openeo UDF that will be executed by the backend.\"\"\"\n\n    _require_openeo_runtime()\n\n    cube = udf_data.datacube_list[0]\n    parameters = copy.deepcopy(udf_data.user_context)\n\n    proj = udf_data.proj\n    if proj is not None:\n        proj = proj[\"EPSG\"]\n\n    parameters[EPSG_HARMONIZED_NAME] = proj\n\n    arr = cube.get_array().transpose(\"bands\", \"t\", \"y\", \"x\")\n\n    epsg = parameters.pop(EPSG_HARMONIZED_NAME)\n    logger.info(f\"EPSG code determined for feature extraction: {epsg}\")\n\n    prepped = _prepare_array(arr, epsg)\n\n    arr = extract_presto_embeddings(inarr=prepped, parameters=parameters, epsg=epsg)\n\n    cube = XarrayDataCube(arr)\n\n    udf_data.datacube_list = [cube]\n\n    return udf_data\n\n\n# Change band names\ndef apply_metadata(metadata: CollectionMetadata, context: dict) -> CollectionMetadata:\n    return metadata.rename_labels(\n        dimension=\"bands\", target=[f\"presto_ft_{i}\" for i in range(128)]\n    )\n"
+            },
+            "process_id": "run_udf",
+            "result": true
+          }
+        }
+      },
+      "size": [
+        {
+          "dimension": "x",
+          "unit": "px",
+          "value": 128
+        },
+        {
+          "dimension": "y",
+          "unit": "px",
+          "value": 128
+        }
+      ]
+    },
+    "process_id": "apply_neighborhood"
+  },
+  "filterbbox1": {
+    "arguments": {
+      "data": {
+        "from_node": "mergecubes4"
+      },
+      "extent": {
+        "crs": "EPSG:32631",
+        "east": 632000,
+        "north": 5651000,
+        "south": 5650000,
+        "west": 631000
+      }
+    },
+    "process_id": "filter_bbox"
+  },
+  "loadcollection1": {
+    "arguments": {
+      "bands": [
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B8A",
+        "B11",
+        "B12"
+      ],
+      "featureflags": {
+        "tilesize": 128
+      },
+      "id": "SENTINEL2_L2A",
+      "properties": {
+        "eo:cloud_cover": {
+          "process_graph": {
+            "lte1": {
+              "arguments": {
+                "x": {
+                  "from_parameter": "value"
+                },
+                "y": 95.0
+              },
+              "process_id": "lte",
+              "result": true
+            }
+          }
+        }
+      },
+      "spatial_extent": null,
+      "temporal_extent": [
+        "2021-01-01",
+        "2021-12-31"
+      ]
+    },
+    "process_id": "load_collection"
+  },
+  "loadcollection2": {
+    "arguments": {
+      "bands": [
+        "SCL"
+      ],
+      "id": "SENTINEL2_L2A",
+      "properties": {
+        "eo:cloud_cover": {
+          "process_graph": {
+            "lte2": {
+              "arguments": {
+                "x": {
+                  "from_parameter": "value"
+                },
+                "y": 95.0
+              },
+              "process_id": "lte",
+              "result": true
+            }
+          }
+        }
+      },
+      "spatial_extent": null,
+      "temporal_extent": [
+        "2021-01-01",
+        "2021-12-31"
+      ]
+    },
+    "process_id": "load_collection"
+  },
+  "loadcollection3": {
+    "arguments": {
+      "bands": [
+        "VH",
+        "VV"
+      ],
+      "featureflags": {
+        "tilesize": 128
+      },
+      "id": "SENTINEL1_GRD",
+      "properties": {
+        "polarisation": {
+          "process_graph": {
+            "eq2": {
+              "arguments": {
+                "x": {
+                  "from_parameter": "value"
+                },
+                "y": "VV&VH"
+              },
+              "process_id": "eq",
+              "result": true
+            }
+          }
+        },
+        "sat:orbit_state": {
+          "process_graph": {
+            "eq1": {
+              "arguments": {
+                "x": {
+                  "from_parameter": "value"
+                },
+                "y": "ASCENDING"
+              },
+              "process_id": "eq",
+              "result": true
+            }
+          }
+        }
+      },
+      "spatial_extent": null,
+      "temporal_extent": [
+        "2021-01-01",
+        "2021-12-31"
+      ]
+    },
+    "process_id": "load_collection"
+  },
+  "loadcollection4": {
+    "arguments": {
+      "bands": [
+        "DEM"
+      ],
+      "id": "COPERNICUS_30",
+      "properties": {},
+      "spatial_extent": null,
+      "temporal_extent": null
+    },
+    "process_id": "load_collection"
+  },
+  "loadstac1": {
+    "arguments": {
+      "bands": [
+        "Slope"
+      ],
+      "url": "https://stac.openeo.vito.be/collections/COPERNICUS30_DEM_SLOPE"
+    },
+    "process_id": "load_stac"
+  },
+  "loadstac2": {
+    "arguments": {
+      "bands": [
+        "precipitation-flux",
+        "temperature-mean"
+      ],
+      "temporal_extent": [
+        "2021-01-01",
+        "2021-12-31"
+      ],
+      "url": "https://stac.openeo.vito.be/collections/agera5_monthly_composite"
+    },
+    "process_id": "load_stac"
+  },
+  "mask1": {
+    "arguments": {
+      "data": {
+        "from_node": "apply1"
+      },
+      "mask": {
+        "from_node": "renamelabels2"
+      }
+    },
+    "process_id": "mask"
+  },
+  "mergecubes1": {
+    "arguments": {
+      "cube1": {
+        "from_node": "apply2"
+      },
+      "cube2": {
+        "from_node": "apply3"
+      }
+    },
+    "process_id": "merge_cubes"
+  },
+  "mergecubes2": {
+    "arguments": {
+      "cube1": {
+        "from_node": "reducedimension1"
+      },
+      "cube2": {
+        "from_node": "renamelabels6"
+      }
+    },
+    "process_id": "merge_cubes"
+  },
+  "mergecubes3": {
+    "arguments": {
+      "cube1": {
+        "from_node": "mergecubes1"
+      },
+      "cube2": {
+        "from_node": "apply4"
+      }
+    },
+    "process_id": "merge_cubes"
+  },
+  "mergecubes4": {
+    "arguments": {
+      "cube1": {
+        "from_node": "mergecubes3"
+      },
+      "cube2": {
+        "from_node": "resamplecubespatial2"
+      }
+    },
+    "process_id": "merge_cubes"
+  },
+  "reducedimension1": {
+    "arguments": {
+      "data": {
+        "from_node": "renamelabels4"
+      },
+      "dimension": "t",
+      "reducer": {
+        "process_graph": {
+          "min1": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              }
+            },
+            "process_id": "min",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "reduce_dimension"
+  },
+  "reducedimension2": {
+    "arguments": {
+      "data": {
+        "from_node": "loadcollection4"
+      },
+      "dimension": "t",
+      "reducer": {
+        "process_graph": {
+          "min2": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              }
+            },
+            "process_id": "min",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "reduce_dimension"
+  },
+  "reducedimension3": {
+    "arguments": {
+      "data": {
+        "from_node": "applyneighborhood1"
+      },
+      "dimension": "t",
+      "reducer": {
+        "process_graph": {
+          "mean2": {
+            "arguments": {
+              "data": {
+                "from_parameter": "data"
+              }
+            },
+            "process_id": "mean",
+            "result": true
+          }
+        }
+      }
+    },
+    "process_id": "reduce_dimension"
+  },
+  "renamelabels1": {
+    "arguments": {
+      "data": {
+        "from_node": "resamplespatial1"
+      },
+      "dimension": "bands",
+      "source": [
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B8A",
+        "B11",
+        "B12"
+      ],
+      "target": [
+        "S2-L2A-B02",
+        "S2-L2A-B03",
+        "S2-L2A-B04",
+        "S2-L2A-B05",
+        "S2-L2A-B06",
+        "S2-L2A-B07",
+        "S2-L2A-B08",
+        "S2-L2A-B8A",
+        "S2-L2A-B11",
+        "S2-L2A-B12"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "renamelabels2": {
+    "arguments": {
+      "data": {
+        "from_node": "toscldilationmask1"
+      },
+      "dimension": "bands",
+      "target": [
+        "S2-L2A-SCL_DILATED_MASK"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "renamelabels3": {
+    "arguments": {
+      "data": {
+        "from_node": "resamplespatial3"
+      },
+      "dimension": "bands",
+      "source": [
+        "VH",
+        "VV"
+      ],
+      "target": [
+        "S1-SIGMA0-VH",
+        "S1-SIGMA0-VV"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "renamelabels4": {
+    "arguments": {
+      "data": {
+        "from_node": "loadstac1"
+      },
+      "dimension": "bands",
+      "target": [
+        "slope"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "renamelabels5": {
+    "arguments": {
+      "data": {
+        "from_node": "reducedimension2"
+      },
+      "dimension": "bands",
+      "source": [
+        "DEM"
+      ],
+      "target": [
+        "COP-DEM"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "renamelabels6": {
+    "arguments": {
+      "data": {
+        "from_node": "renamelabels5"
+      },
+      "dimension": "bands",
+      "target": [
+        "elevation"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "renamelabels7": {
+    "arguments": {
+      "data": {
+        "from_node": "loadstac2"
+      },
+      "dimension": "bands",
+      "target": [
+        "AGERA5-PRECIP",
+        "AGERA5-TMEAN"
+      ]
+    },
+    "process_id": "rename_labels"
+  },
+  "resamplecubespatial1": {
+    "arguments": {
+      "data": {
+        "from_node": "mergecubes2"
+      },
+      "method": "bilinear",
+      "target": {
+        "from_node": "apply2"
+      }
+    },
+    "process_id": "resample_cube_spatial"
+  },
+  "resamplecubespatial2": {
+    "arguments": {
+      "data": {
+        "from_node": "renamelabels7"
+      },
+      "method": "bilinear",
+      "target": {
+        "from_node": "apply2"
+      }
+    },
+    "process_id": "resample_cube_spatial"
+  },
+  "resamplespatial1": {
+    "arguments": {
+      "align": "upper-left",
+      "data": {
+        "from_node": "loadcollection1"
+      },
+      "method": "near",
+      "projection": null,
+      "resolution": 10
+    },
+    "process_id": "resample_spatial"
+  },
+  "resamplespatial2": {
+    "arguments": {
+      "align": "upper-left",
+      "data": {
+        "from_node": "loadcollection2"
+      },
+      "method": "near",
+      "projection": null,
+      "resolution": 10
+    },
+    "process_id": "resample_spatial"
+  },
+  "resamplespatial3": {
+    "arguments": {
+      "align": "upper-left",
+      "data": {
+        "from_node": "sarbackscatter1"
+      },
+      "method": "near",
+      "projection": null,
+      "resolution": 20.0
+    },
+    "process_id": "resample_spatial"
+  },
+  "sarbackscatter1": {
+    "arguments": {
+      "coefficient": "sigma0-ellipsoid",
+      "contributing_area": false,
+      "data": {
+        "from_node": "loadcollection3"
+      },
+      "elevation_model": "COPERNICUS_30",
+      "ellipsoid_incidence_angle": false,
+      "local_incidence_angle": false,
+      "mask": false,
+      "noise_removal": true
+    },
+    "process_id": "sar_backscatter"
+  },
+  "saveresult1": {
+    "arguments": {
+      "data": {
+        "from_node": "apply6"
+      },
+      "format": "GTiff",
+      "options": {
+        "filename_prefix": "WorldCereal_Embeddings_2021-01-01_2021-12-31"
+      }
+    },
+    "process_id": "save_result",
+    "result": true
+  },
+  "toscldilationmask1": {
+    "arguments": {
+      "data": {
+        "from_node": "resamplespatial2"
+      },
+      "erosion_kernel_size": 3,
+      "kernel1_size": 17,
+      "kernel2_size": 77,
+      "mask1_values": [
+        2,
+        4,
+        5,
+        6,
+        7
+      ],
+      "mask2_values": [
+        3,
+        8,
+        9,
+        10,
+        11
+      ],
+      "scl_band_name": "SCL"
+    },
+    "process_id": "to_scl_dilation_mask"
+  }
+}

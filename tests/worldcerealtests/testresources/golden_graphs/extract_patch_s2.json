@@ -1,0 +1,362 @@
+{
+  "job_options": {
+    "driver-cores": "1",
+    "driver-memory": "2G",
+    "driver-memoryOverhead": "2G",
+    "executor-cores": "1",
+    "executor-memory": "1800m",
+    "executor-threads-jvm": 1,
+    "gdal-cachemax": 120,
+    "gdal-dataset-cache-size": 2,
+    "max-executors": 22,
+    "python-memory": "1900m",
+    "soft-errors": 0.1
+  },
+  "process_graph": {
+    "apply1": {
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels3"
+        },
+        "process": {
+          "process_graph": {
+            "linearscalerange1": {
+              "arguments": {
+                "inputMax": 65534,
+                "inputMin": 0,
+                "outputMax": 65534,
+                "outputMin": 0,
+                "x": {
+                  "from_parameter": "x"
+                }
+              },
+              "process_id": "linear_scale_range",
+              "result": true
+            }
+          }
+        }
+      },
+      "process_id": "apply"
+    },
+    "applyneighborhood1": {
+      "arguments": {
+        "data": {
+          "from_node": "resamplespatial1"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "unit": "px",
+            "value": 16
+          },
+          {
+            "dimension": "y",
+            "unit": "px",
+            "value": 16
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf1": {
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "# /// script\n# dependencies = [\n#   \"scikit-image\",\n# ]\n# ///\n\nimport numpy as np\nimport xarray as xr\nfrom openeo.udf import XarrayDataCube\nfrom scipy.ndimage import distance_transform_cdt\nfrom skimage.morphology import binary_erosion, footprints\n\n\ndef apply_datacube(cube: XarrayDataCube, context: dict) -> XarrayDataCube:\n    cube_array: xr.DataArray = cube.get_array()\n    cube_array = cube_array.transpose(\"bands\", \"y\", \"x\")\n\n    clouds: xr.DataArray = np.logical_or(\n        np.logical_and(cube_array < 11, cube_array >= 8), cube_array == 3\n    ).isel(\n        bands=0\n    )  # type: ignore\n\n    # Calculate the Distance To Cloud score\n    # Erode\n    er = footprints.disk(3)\n\n    # Define a function to apply binary erosion\n    def erode(image, selem):\n        return ~binary_erosion(image, selem)\n\n    # Use apply_ufunc to apply the erosion operation\n    eroded = xr.apply_ufunc(\n        erode,  # function to apply\n        clouds,  # input DataArray\n        input_core_dims=[[\"y\", \"x\"]],  # dimensions over which to apply function\n        output_core_dims=[[\"y\", \"x\"]],  # dimensions of the output\n        vectorize=True,  # vectorize the function over non-core dimensions\n        dask=\"parallelized\",  # enable dask parallelization\n        output_dtypes=[np.int32],  # data type of the output\n        kwargs={\"selem\": er},  # additional keyword arguments to pass to erode\n    )\n\n    # Distance to cloud in manhattan distance measure\n    distance = xr.apply_ufunc(\n        distance_transform_cdt,\n        eroded,\n        input_core_dims=[[\"y\", \"x\"]],\n        output_core_dims=[[\"y\", \"x\"]],\n        vectorize=True,\n        dask=\"parallelized\",\n        output_dtypes=[np.int32],\n    )\n\n    distance_da = xr.DataArray(\n        distance,\n        coords={\n            \"y\": cube_array.coords[\"y\"],\n            \"x\": cube_array.coords[\"x\"],\n        },\n        dims=[\"y\", \"x\"],\n    )\n\n    distance_da = distance_da.expand_dims(\n        dim={\n            \"bands\": cube_array.coords[\"bands\"],\n        },\n    )\n\n    distance_da = distance_da.transpose(\"bands\", \"y\", \"x\")\n\n    return XarrayDataCube(distance_da)\n"
+              },
+              "process_id": "run_udf",
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "unit": "px",
+            "value": 256
+          },
+          {
+            "dimension": "y",
+            "unit": "px",
+            "value": 256
+          },
+          {
+            "dimension": "t",
+            "unit": "null",
+            "value": "P1D"
+          }
+        ]
+      },
+      "process_id": "apply_neighborhood"
+    },
+    "filterspatial1": {
+      "arguments": {
+        "data": {
+          "from_node": "apply1"
+        },
+        "geometries": {
+          "from_node": "loadurl1"
+        }
+      },
+      "process_id": "filter_spatial"
+    },
+    "loadcollection1": {
+      "arguments": {
+        "bands": [
+          "B01",
+          "B02",
+          "B03",
+          "B04",
+          "B05",
+          "B06",
+          "B07",
+          "B08",
+          "B8A",
+          "B09",
+          "B11",
+          "B12",
+          "SCL"
+        ],
+        "id": "SENTINEL2_L2A",
+        "properties": {
+          "eo:cloud_cover": {
+            "process_graph": {
+              "lte1": {
+                "arguments": {
+                  "x": {
+                    "from_parameter": "value"
+                  },
+                  "y": 95.0
+                },
+                "process_id": "lte",
+                "result": true
+              }
+            }
+          },
+          "grid:code": {
+            "process_graph": {
+              "eq1": {
+                "arguments": {
+                  "x": {
+                    "from_parameter": "value"
+                  },
+                  "y": "MGRS-31UFS"
+                },
+                "process_id": "eq",
+                "result": true
+              }
+            }
+          }
+        },
+        "spatial_extent": null,
+        "temporal_extent": [
+          "2021-01-01",
+          "2021-12-31"
+        ]
+      },
+      "process_id": "load_collection"
+    },
+    "loadcollection2": {
+      "arguments": {
+        "bands": [
+          "SCL"
+        ],
+        "id": "SENTINEL2_L2A",
+        "properties": {
+          "eo:cloud_cover": {
+            "process_graph": {
+              "lte2": {
+                "arguments": {
+                  "x": {
+                    "from_parameter": "value"
+                  },
+                  "y": 95.0
+                },
+                "process_id": "lte",
+                "result": true
+              }
+            }
+          },
+          "grid:code": {
+            "process_graph": {
+              "eq2": {
+                "arguments": {
+                  "x": {
+                    "from_parameter": "value"
+                  },
+                  "y": "MGRS-31UFS"
+                },
+                "process_id": "eq",
+                "result": true
+              }
+            }
+          }
+        },
+        "spatial_extent": null,
+        "temporal_extent": [
+          "2021-01-01",
+          "2021-12-31"
+        ]
+      },
+      "process_id": "load_collection"
+    },
+    "loadurl1": {
+      "arguments": {
+        "format": "Parquet",
+        "url": "https://example.com/golden/geometries.parquet"
+      },
+      "process_id": "load_url"
+    },
+    "mergecubes1": {
+      "arguments": {
+        "cube1": {
+          "from_node": "renamelabels1"
+        },
+        "cube2": {
+          "from_node": "renamelabels2"
+        }
+      },
+      "process_id": "merge_cubes"
+    },
+    "mergecubes2": {
+      "arguments": {
+        "cube1": {
+          "from_node": "loadcollection1"
+        },
+        "cube2": {
+          "from_node": "mergecubes1"
+        }
+      },
+      "process_id": "merge_cubes"
+    },
+    "renamelabels1": {
+      "arguments": {
+        "data": {
+          "from_node": "toscldilationmask1"
+        },
+        "dimension": "bands",
+        "target": [
+          "S2-L2A-SCL_DILATED_MASK"
+        ]
+      },
+      "process_id": "rename_labels"
+    },
+    "renamelabels2": {
+      "arguments": {
+        "data": {
+          "from_node": "applyneighborhood1"
+        },
+        "dimension": "bands",
+        "target": [
+          "S2-L2A-DISTANCE-TO-CLOUD"
+        ]
+      },
+      "process_id": "rename_labels"
+    },
+    "renamelabels3": {
+      "arguments": {
+        "data": {
+          "from_node": "resamplespatial2"
+        },
+        "dimension": "bands",
+        "source": [
+          "B01",
+          "B02",
+          "B03",
+          "B04",
+          "B05",
+          "B06",
+          "B07",
+          "B08",
+          "B8A",
+          "B09",
+          "B11",
+          "B12",
+          "SCL"
+        ],
+        "target": [
+          "S2-L2A-B01",
+          "S2-L2A-B02",
+          "S2-L2A-B03",
+          "S2-L2A-B04",
+          "S2-L2A-B05",
+          "S2-L2A-B06",
+          "S2-L2A-B07",
+          "S2-L2A-B08",
+          "S2-L2A-B8A",
+          "S2-L2A-B09",
+          "S2-L2A-B11",
+          "S2-L2A-B12",
+          "S2-L2A-SCL"
+        ]
+      },
+      "process_id": "rename_labels"
+    },
+    "resamplespatial1": {
+      "arguments": {
+        "align": "upper-left",
+        "data": {
+          "from_node": "loadcollection2"
+        },
+        "method": "near",
+        "projection": null,
+        "resolution": 10
+      },
+      "process_id": "resample_spatial"
+    },
+    "resamplespatial2": {
+      "arguments": {
+        "align": "upper-left",
+        "data": {
+          "from_node": "mergecubes2"
+        },
+        "method": "near",
+        "projection": null,
+        "resolution": 10
+      },
+      "process_id": "resample_spatial"
+    },
+    "saveresult1": {
+      "arguments": {
+        "data": {
+          "from_node": "filterspatial1"
+        },
+        "format": "NetCDF",
+        "options": {
+          "feature_id_property": "sample_id",
+          "sample_by_feature": true
+        }
+      },
+      "process_id": "save_result",
+      "result": true
+    },
+    "toscldilationmask1": {
+      "arguments": {
+        "data": {
+          "from_node": "resamplespatial1"
+        },
+        "erosion_kernel_size": 3,
+        "kernel1_size": 17,
+        "kernel2_size": 77,
+        "mask1_values": [
+          2,
+          4,
+          5,
+          6,
+          7
+        ],
+        "mask2_values": [
+          3,
+          8,
+          9,
+          10,
+          11
+        ],
+        "scl_band_name": "SCL"
+      },
+      "process_id": "to_scl_dilation_mask"
+    }
+  },
+  "title": "Worldcereal_Patch-S2_Extraction_31UFS_2021-06-15"
+}

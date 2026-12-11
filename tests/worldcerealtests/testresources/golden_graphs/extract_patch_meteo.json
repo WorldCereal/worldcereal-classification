@@ -1,0 +1,103 @@
+{
+  "job_options": {
+    "executor-memory": "1800m",
+    "max-executors": 22,
+    "python-memory": "1000m"
+  },
+  "process_graph": {
+    "apply1": {
+      "arguments": {
+        "data": {
+          "from_node": "filterspatial1"
+        },
+        "process": {
+          "process_graph": {
+            "multiply1": {
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 100
+              },
+              "process_id": "multiply",
+              "result": true
+            }
+          }
+        }
+      },
+      "process_id": "apply"
+    },
+    "apply2": {
+      "arguments": {
+        "data": {
+          "from_node": "apply1"
+        },
+        "process": {
+          "process_graph": {
+            "linearscalerange1": {
+              "arguments": {
+                "inputMax": 65534,
+                "inputMin": 0,
+                "outputMax": 65534,
+                "outputMin": 0,
+                "x": {
+                  "from_parameter": "x"
+                }
+              },
+              "process_id": "linear_scale_range",
+              "result": true
+            }
+          }
+        }
+      },
+      "process_id": "apply"
+    },
+    "filterspatial1": {
+      "arguments": {
+        "data": {
+          "from_node": "loadcollection1"
+        },
+        "geometries": {
+          "from_node": "loadurl1"
+        }
+      },
+      "process_id": "filter_spatial"
+    },
+    "loadcollection1": {
+      "arguments": {
+        "bands": [
+          "temperature-mean",
+          "precipitation-flux"
+        ],
+        "id": "AGERA5",
+        "spatial_extent": null,
+        "temporal_extent": [
+          "2021-01-01",
+          "2021-12-31"
+        ]
+      },
+      "process_id": "load_collection"
+    },
+    "loadurl1": {
+      "arguments": {
+        "format": "Parquet",
+        "url": "https://example.com/golden/geometries.parquet"
+      },
+      "process_id": "load_url"
+    },
+    "saveresult1": {
+      "arguments": {
+        "data": {
+          "from_node": "apply2"
+        },
+        "format": "NetCDF",
+        "options": {
+          "sample_by_feature": true
+        }
+      },
+      "process_id": "save_result",
+      "result": true
+    }
+  },
+  "title": "WorldCereal_Patch-AGERA5_Extraction_831fa5fffffffff_2021-06-15"
+}
