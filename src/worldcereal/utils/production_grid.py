@@ -36,9 +36,10 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 from loguru import logger
-from openeo_gfmap.manager.job_splitters import load_s2_grid
 from shapely import wkt as shapely_wkt
 from shapely.geometry import box
+
+from worldcereal.utils.s2_grid import load_s2_grid
 
 
 def _centroids_in_crs(gdf: gpd.GeoDataFrame, epsg: int = 4326) -> gpd.GeoSeries:

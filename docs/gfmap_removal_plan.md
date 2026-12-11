@@ -122,6 +122,19 @@ listed modules. The rest of `tests/worldcerealtests` passes (network-only tests 
 
 **Handoff to phase 3:** `grep -r openeo_gfmap src` is empty.
 
+**Phase 2 status (done):**
+- No `openeo_gfmap` import left under `src/` (only "Vendored from" docstrings in `s1_orbit.py`, `s2_grid.py`).
+- `backend` parameter removed from `run_extractions`, `prepare_job_dataframe`, `_prepare_extraction_jobs` and
+  all `create_job_dataframe_*`; job db `backend_name` is `"cdse"` (patch-to-point keeps `"terrascope"`).
+- Version metadata: `version("worldcereal")`; NetCDF attribute `GFMAP_version` renamed to `worldcereal_version`.
+- S2 grid cache moved to `~/.worldcereal/` (one-time re-download).
+- Logging: gfmap `_log` replaced by `pipeline_log`. `split_job_s2grid` lost its unused `web_mercator` parameter.
+- `AWSSTSCredentials.from_openeo_backend` accepts only `"cdse"`; connects via `authenticate_oidc()`, so gfmap's
+  suffixed env vars (`OPENEO_AUTH_CLIENT_ID_CDSE`, ...) no longer apply; standard openEO env vars do.
+- Left for phase 3: `scripts/extractions/extract.py` (`Backend`, `backend=` to `run_extractions`),
+  `notebooks/notebook_utils/extractions_app.py` (gfmap `load_s2_grid`), `classification_app`, `classifier`,
+  `dateslider`, notebooks using `cdse_connection` / `BoundingBoxExtent` / `TemporalContext`, `scripts/stac/*`.
+
 ## Phase 3: scripts, notebooks, cleanup
 
 **Branch:** `gfmap-removal/phase-3-cleanup` from phase 2.

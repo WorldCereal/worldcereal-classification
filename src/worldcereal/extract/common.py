@@ -12,14 +12,12 @@ from typing import Callable, Dict, List, Optional, Union
 
 import duckdb
 import geopandas as gpd
+import openeo
 import pandas as pd
 import pystac
 import pystac_client
 import xarray as xr
 from openeo.extra.job_management import CsvJobDatabase
-from openeo_gfmap import Backend
-from openeo_gfmap.backend import BACKEND_CONNECTIONS
-from openeo_gfmap.manager.job_splitters import split_job_s2grid
 from tabulate import tabulate
 
 from worldcereal.extract.job_manager import ExtractionJobManager
@@ -39,12 +37,14 @@ from worldcereal.extract.point_worldcereal import (
     post_job_action_point_worldcereal,
 )
 from worldcereal.extract.utils import pipeline_log
+from worldcereal.job import CDSE_BACKEND_URL
 from worldcereal.stac.constants import ExtractionCollection
 from worldcereal.stac.stac_api_interaction import (
     StacApiInteraction,
     VitoStacApiAuthentication,
 )
 from worldcereal.utils.retry import retry
+from worldcereal.utils.s2_grid import split_job_s2grid
 
 from worldcereal.extract.patch_s1 import (  # isort: skip
     create_job_patch_s1,
@@ -66,6 +66,10 @@ BACKOFF = int(os.environ.get("WORLDCEREAL_EXTRACTION_BACKOFF", 5))
 STAC_ROOT_URL = "https://stac.openeo.vito.be/"
 
 
+def _cdse_connection() -> openeo.Connection:
+    return openeo.connect(CDSE_BACKEND_URL).authenticate_oidc()
+
+
 def extraction_job_quality_check(
     job_entry: pd.Series, orfeo_error_threshold: float = 0.3
 ) -> None:
@@ -85,7 +89,7 @@ def extraction_job_quality_check(
     Exception
         Raised if the SAR backscatter error ratio exceeds the threshold.
     """
-    conn = BACKEND_CONNECTIONS[Backend[job_entry["backend_name"].upper()]]()
+    conn = _cdse_connection()
     job = conn.job(job_entry.id)
 
     # Check if we have any assets resulting from the job
@@ -176,7 +180,7 @@ def post_job_action_patch(
             "start_date": row.start_date,
             "end_date": row.end_date,
             "valid_time": valid_time,
-            "processing:version": version("openeo_gfmap"),
+            "processing:version": version("worldcereal"),
             "institution": "VITO - ESA WorldCereal",
             "creation_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "description": description,
@@ -419,7 +423,6 @@ def prepare_job_dataframe(
     samples_gdf: gpd.GeoDataFrame,
     collection: ExtractionCollection,
     max_locations: int,
-    backend: Backend,
 ) -> pd.DataFrame:
     """Prepare the job dataframe to extract the data from the given input
     dataframe."""
@@ -457,7 +460,7 @@ def prepare_job_dataframe(
         ),
     )
 
-    job_df = create_job_dataframe_fn(backend, split_dfs)
+    job_df = create_job_dataframe_fn(split_dfs)
     pipeline_log.info("Job dataframe created with %s jobs.", len(job_df))
 
     return job_df
@@ -730,7 +733,6 @@ def _prepare_extraction_jobs(
     parallel_jobs: int = 2,
     restart_failed: bool = False,
     extract_value: int = 0,
-    backend=Backend.CDSE,
     write_stac_api: bool = False,
     check_existing_extractions: bool = False,
 ) -> tuple[ExtractionJobManager, CsvJobDatabase, Callable]:
@@ -766,8 +768,6 @@ def _prepare_extraction_jobs(
     extract_value : int, optional
         All samples with an "extract" value equal or larger than this one, will be extracted, by default 0
         so all samples are extracted
-    backend : _type_, optional
-        cloud backend where to run the extractions, by default Backend.CDSE
     write_stac_api : bool, optional
         Save metadata of extractions to STAC API (requires authentication), by default False
     check_existing_extractions : bool, optional
@@ -827,9 +827,7 @@ def _prepare_extraction_jobs(
         )
         samples_gdf["ref_id"] = ref_id
         pipeline_log.info("Creating new job tracking dataframe.")
-        job_df = prepare_job_dataframe(
-            samples_gdf, collection, max_locations_per_job, backend
-        )
+        job_df = prepare_job_dataframe(samples_gdf, collection, max_locations_per_job)
 
         job_db.initialize_from_df(job_df)
 
@@ -850,8 +848,8 @@ def _prepare_extraction_jobs(
     )
 
     job_manager.add_backend(
-        backend.value,
-        BACKEND_CONNECTIONS[backend],
+        "cdse",
+        _cdse_connection,
         parallel_jobs=parallel_jobs,
     )
 
@@ -912,7 +910,6 @@ def run_extractions(
     parallel_jobs: int = 2,
     restart_failed: bool = False,
     extract_value: int = 0,
-    backend=Backend.CDSE,
     write_stac_api: bool = False,
     check_existing_extractions: bool = False,
     status_callback: Optional[Callable[[pd.DataFrame], None]] = None,
@@ -948,8 +945,6 @@ def run_extractions(
     extract_value : int, optional
         All samples with an "extract" value equal or larger than this one, will be extracted, by default 0
         so all samples are extracted
-    backend : openeo_gfmap.Backend, optional
-        cloud backend where to run the extractions, by default Backend.CDSE
     write_stac_api : bool, optional
         Save metadata of extractions to STAC API (requires authentication), by default False
     check_existing_extractions : bool, optional
@@ -973,7 +968,6 @@ def run_extractions(
         parallel_jobs=parallel_jobs,
         restart_failed=restart_failed,
         extract_value=extract_value,
-        backend=backend,
         write_stac_api=write_stac_api,
         check_existing_extractions=check_existing_extractions,
     )

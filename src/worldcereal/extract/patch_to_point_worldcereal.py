@@ -7,19 +7,14 @@ import openeo
 import pandas as pd
 import pystac_client
 from loguru import logger
-from openeo.processes import ProcessBuilder, eq, if_, not_, or_
-from openeo_gfmap import Backend, BackendContext, BoundingBoxExtent, TemporalContext
-from openeo_gfmap.preprocessing.compositing import mean_compositing, median_compositing
-from openeo_gfmap.preprocessing.sar import (
-    compress_backscatter_uint16,
-    decompress_backscatter_uint16,
-)
-from openeo_gfmap.utils.catalogue import UncoveredS1Exception, select_s1_orbitstate_vvvh
+from openeo.processes import ProcessBuilder, array_create, eq, if_, not_, or_, power
 from pandas.core.dtypes.dtypes import CategoricalDtype
 from shapely.geometry import MultiPolygon, shape
 
 from worldcereal.extract.point_worldcereal import REQUIRED_ATTRIBUTES
 from worldcereal.extract.utils import get_s2_grid, upload_geoparquet_artifact
+from worldcereal.openeo.preprocessing import compress_backscatter_uint16
+from worldcereal.openeo.s1_orbit import UncoveredS1Exception, select_s1_orbitstate_vvvh
 from worldcereal.rdm_api import RdmInteraction
 from worldcereal.rdm_api.rdm_interaction import RDM_DEFAULT_COLUMNS
 from worldcereal.utils.refdata import gdf_to_points
@@ -179,7 +174,7 @@ def get_label_points(
 
     multi_polygon = MultiPolygon(polygons)
 
-    temporal_extent = TemporalContext(start_date=row.start_date, end_date=row.end_date)
+    temporal_extent = [row.start_date, row.end_date]
 
     # From the RDM API, we also want other 'collateral' geometries from the same ref_id.
     gdf = RdmInteraction().get_samples(
@@ -380,11 +375,17 @@ def create_job_dataframe_patch_to_point_worldcereal(
             # Determine S1 orbit; very small buffer to cover cases with < 3 samples
             try:
                 job_df.loc[ix, "orbit_state"] = select_s1_orbitstate_vvvh(
-                    BackendContext(Backend.CDSE),
-                    BoundingBoxExtent(
-                        *gdf.to_crs(epsg=3857).buffer(1).to_crs(epsg=4326).total_bounds
+                    dict(
+                        zip(
+                            ("west", "south", "east", "north"),
+                            gdf.to_crs(epsg=3857)
+                            .buffer(1)
+                            .to_crs(epsg=4326)
+                            .total_bounds,
+                        ),
+                        crs=4326,
                     ),
-                    TemporalContext(row.start_date, row.end_date),
+                    [row.start_date, row.end_date],
                 )
             except UncoveredS1Exception:
                 logger.warning(
@@ -459,7 +460,7 @@ def create_job_patch_to_point_worldcereal(
     # so we have to manually take care of the no-S1 case.
     s1_orbit_state = row.get("orbit_state") if not row.isnull()["orbit_state"] else None
 
-    temporal_extent = TemporalContext(start_date=row.start_date, end_date=row.end_date)
+    temporal_extent = [row.start_date, row.end_date]
 
     # Get preprocessed cube from patch extractions
     logger.info(f"Creating cube with compositing window: {period}")
@@ -605,7 +606,7 @@ def worldcereal_preprocessed_inputs_from_patches(
         s1_raw = connection.load_stac(
             url=STAC_ENDPOINT_S1,
             properties=s1_stac_property_filter,
-            temporal_extent=[temporal_extent.start_date, temporal_extent.end_date],
+            temporal_extent=list(temporal_extent),
             bands=["S1-SIGMA0-VH", "S1-SIGMA0-VV"],
         )
         s1_raw.result_node().update_arguments(
@@ -615,16 +616,25 @@ def worldcereal_preprocessed_inputs_from_patches(
                 "use_raw_asset_href": True,
             }
         )
-        s1 = decompress_backscatter_uint16(backend_context=None, cube=s1_raw)
-        s1 = mean_compositing(s1, period=period)
-        s1 = compress_backscatter_uint16(backend_context=None, cube=s1)
+        # Decompress uint16 dB back to power values before averaging
+        s1 = s1_raw.apply_dimension(
+            dimension="bands",
+            process=lambda x: array_create(
+                [
+                    power(base=10, p=(20.0 * x[0].log(base=10) - 83.0) / 10.0),
+                    power(base=10, p=(20.0 * x[1].log(base=10) - 83.0) / 10.0),
+                ]
+            ),
+        )
+        s1 = s1.aggregate_temporal_period(period=period, reducer="mean", dimension="t")
+        s1 = compress_backscatter_uint16(s1)
     else:
         logger.warning("No S1 orbit state provided, S1 extraction will be disabled.")
 
     s2_raw = connection.load_stac(
         url=STAC_ENDPOINT_S2,
         properties=s2_stac_property_filter,
-        temporal_extent=[temporal_extent.start_date, temporal_extent.end_date],
+        temporal_extent=list(temporal_extent),
         bands=S2_BANDS,
     )
     s2_raw.result_node().update_arguments(
@@ -678,7 +688,7 @@ def worldcereal_preprocessed_inputs_from_patches(
             f"Supported methods are 'mask_scl_dilation' and 'mask_scl_raw_values'."
         )
 
-    s2 = median_compositing(s2, period=period)
+    s2 = s2.aggregate_temporal_period(period=period, reducer="median", dimension="t")
     s2 = s2.filter_bands(S2_BANDS_SELECTED[:-2])
     s2 = s2.linear_scale_range(0, 65534, 0, 65534)
 
@@ -709,14 +719,14 @@ def worldcereal_preprocessed_inputs_from_patches(
         # Load precomposited monthly meteo data
         meteo_raw = connection.load_stac(
             url=STAC_ENDPOINT_MONTHLY_METEO,
-            temporal_extent=[temporal_extent.start_date, temporal_extent.end_date],
+            temporal_extent=list(temporal_extent),
             bands=["temperature-mean", "precipitation-flux"],
         )
     elif period == "dekad":
         # Load precomposited dekadal meteo data
         meteo_raw = connection.load_stac(
             url=STAC_ENDPOINT_DEKADAL_METEO,
-            temporal_extent=[temporal_extent.start_date, temporal_extent.end_date],
+            temporal_extent=list(temporal_extent),
             bands=["temperature-mean", "precipitation-flux"],
         )
 

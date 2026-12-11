@@ -4,8 +4,6 @@ from pathlib import Path
 
 import openeo
 import pytest
-from openeo_gfmap.backend import vito_connection
-from openeo_gfmap.temporal import TemporalContext
 
 from worldcereal.extract.patch_to_point_worldcereal import (
     worldcereal_preprocessed_inputs_from_patches,
@@ -20,6 +18,7 @@ from worldcereal.openeo.preprocessing import (
 basedir = Path(os.path.dirname(os.path.realpath(__file__)))
 
 CDSE_URL = "https://openeo.dataspace.copernicus.eu"
+VITO_URL = "https://openeo.vito.be"
 
 
 def _get_process_ids(flat_graph):
@@ -110,10 +109,10 @@ def test_worldcereal_preprocessed_inputs_graph_withslope():
 def test_worldcereal_preprocessed_inputs_from_patches_graph():
     """This version gets a preprocessed cube from extracted patches."""
 
-    temporal_extent = TemporalContext("2020-01-01", "2020-12-31")
+    temporal_extent = ["2020-01-01", "2020-12-31"]
 
     cube = worldcereal_preprocessed_inputs_from_patches(
-        connection=vito_connection(),
+        connection=openeo.connect(VITO_URL),
         temporal_extent=temporal_extent,
         ref_id="test_ref_id",
         s1_orbit_state="DESCENDING",
@@ -136,10 +135,10 @@ def test_worldcereal_preprocessed_inputs_from_patches_no_s1_graph():
     """This version gets a preprocessed cube from extracted patches.
     when S1 is not available and thus disabled."""
 
-    temporal_extent = TemporalContext("2020-01-01", "2020-12-31")
+    temporal_extent = ["2020-01-01", "2020-12-31"]
 
     cube = worldcereal_preprocessed_inputs_from_patches(
-        connection=vito_connection(),
+        connection=openeo.connect(VITO_URL),
         temporal_extent=temporal_extent,
         ref_id="test_ref_id",
         s1_orbit_state=None,  # Should disable S1
@@ -197,10 +196,10 @@ def test_worldcereal_preprocessed_inputs_from_patches_graph_non_default_optical_
 ):
     """Ensure non-default optical mask methods are usable in patch-to-point preprocessing."""
 
-    temporal_extent = TemporalContext("2020-01-01", "2020-12-31")
+    temporal_extent = ["2020-01-01", "2020-12-31"]
 
     cube = worldcereal_preprocessed_inputs_from_patches(
-        connection=vito_connection(),
+        connection=openeo.connect(VITO_URL),
         temporal_extent=temporal_extent,
         ref_id="test_ref_id",
         s1_orbit_state="DESCENDING",

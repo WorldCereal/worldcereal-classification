@@ -1,4 +1,4 @@
-"""Extract WorldCereal preprocessed inputs using OpenEO-GFMAP package."""
+"""Extract WorldCereal preprocessed inputs using openEO."""
 
 import copy
 import json
@@ -16,13 +16,6 @@ import openeo
 import pandas as pd
 import pystac
 import xarray as xr
-from openeo_gfmap import (
-    Backend,
-    BackendContext,
-    BoundingBoxExtent,
-    TemporalContext,
-)
-from openeo_gfmap.utils.catalogue import select_s1_orbitstate_vvvh
 from pyproj import CRS
 from scipy.ndimage import (
     convolve,
@@ -34,6 +27,7 @@ from worldcereal.openeo.preprocessing import (
     spatially_filter_cube,
     worldcereal_preprocessed_inputs,
 )
+from worldcereal.openeo.s1_orbit import select_s1_orbitstate_vvvh
 from worldcereal.utils.geoloader import load_reproject
 
 from worldcereal.extract.utils import (  # isort: skip
@@ -55,7 +49,6 @@ DEFAULT_JOB_OPTIONS_PATCH_WORLDCEREAL = {
 
 
 def create_job_dataframe_patch_worldcereal(
-    backend: Backend,
     split_jobs: List[gpd.GeoDataFrame],
 ) -> pd.DataFrame:
     """Create a dataframe from the split jobs, containing all the necessary information to run the job."""
@@ -107,16 +100,17 @@ def create_job_dataframe_patch_worldcereal(
 
         # Find best orbit state
         orbit_state = select_s1_orbitstate_vvvh(
-            backend=BackendContext(backend),
-            spatial_extent=BoundingBoxExtent(*geometry_bbox),
-            temporal_extent=TemporalContext(start_date, end_date),
+            spatial_extent=dict(
+                zip(("west", "south", "east", "north"), geometry_bbox), crs=4326
+            ),
+            temporal_extent=[start_date, end_date],
         )
 
         # Set back the valid_time in the geometry as string
         job["valid_time"] = job.valid_time.dt.strftime("%Y-%m-%d")
 
         variables = {
-            "backend_name": backend.value,
+            "backend_name": "cdse",
             "out_prefix": "WORLDCEREAL-INPUTS-10m",
             "out_extension": ".nc",
             "start_date": start_date,
@@ -511,7 +505,7 @@ def post_job_action_patch_worldcereal(
             "start_date": row.start_date,
             "end_date": row.end_date,
             "valid_time": valid_time,
-            "GFMAP_version": version("openeo_gfmap"),
+            "worldcereal_version": version("worldcereal"),
             "creation_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "description": "WorldCereal preprocessed inputs",
             "title": "WorldCereal inputs",

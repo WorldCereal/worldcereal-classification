@@ -1,4 +1,4 @@
-"""Extract AGERA5 (Meteo) data using OpenEO-GFMAP package."""
+"""Extract AGERA5 (Meteo) data using openEO."""
 
 import copy
 from typing import Dict, List, Optional, Union
@@ -7,7 +7,6 @@ import geojson
 import geopandas as gpd
 import openeo
 import pandas as pd
-from openeo_gfmap import Backend, TemporalContext
 
 from worldcereal.extract.utils import (  # isort: skip
     buffer_geometry,  # isort: skip
@@ -23,9 +22,7 @@ DEFAULT_JOB_OPTIONS_PATCH_METEO = {
 }
 
 
-def create_job_dataframe_patch_meteo(
-    backend: Backend, split_jobs: List[gpd.GeoDataFrame]
-) -> pd.DataFrame:
+def create_job_dataframe_patch_meteo(split_jobs: List[gpd.GeoDataFrame]) -> pd.DataFrame:
     raise NotImplementedError("This function is not implemented yet.")
 
 
@@ -38,7 +35,6 @@ def create_job_patch_meteo(
 ) -> gpd.GeoDataFrame:
     start_date = row.start_date
     end_date = row.end_date
-    temporal_context = TemporalContext(start_date, end_date)
 
     # Get the feature collection containing the geometry to the job
     geometry = geojson.loads(row.geometry)
@@ -58,7 +54,7 @@ def create_job_patch_meteo(
 
     cube = connection.load_collection(
         "AGERA5",
-        temporal_extent=[temporal_context.start_date, temporal_context.end_date],
+        temporal_extent=[start_date, end_date],
         bands=bands_to_download,
     )
     filter_geometry = connection.load_url(spatial_extent_url, format="Parquet")

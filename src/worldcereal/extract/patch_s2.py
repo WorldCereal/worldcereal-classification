@@ -1,4 +1,4 @@
-"""Extract S2 data using OpenEO-GFMAP package."""
+"""Extract S2 data using openEO."""
 
 import copy
 from datetime import datetime
@@ -8,8 +8,6 @@ import geojson
 import geopandas as gpd
 import openeo
 import pandas as pd
-from openeo_gfmap import Backend
-from openeo_gfmap.manager import _log
 from tqdm import tqdm
 
 from worldcereal.openeo.preprocessing import raw_datacube_S2, spatially_filter_cube
@@ -18,6 +16,7 @@ from worldcereal.rdm_api.rdm_interaction import RDM_DEFAULT_COLUMNS
 from worldcereal.extract.utils import (  # isort: skip
     buffer_geometry,  # isort: skip
     get_job_nb_polygons,  # isort: skip
+    pipeline_log,  # isort: skip
     upload_geoparquet_artifact,  # isort: skip
 )  # isort: skip
 
@@ -41,7 +40,6 @@ DEFAULT_JOB_OPTIONS_PATCH_S2 = {
 
 
 def create_job_dataframe_patch_s2(
-    backend: Backend,
     split_jobs: List[gpd.GeoDataFrame],
 ) -> pd.DataFrame:
     """Create a dataframe from the split jobs, containing all the necessary information to run the job."""
@@ -74,7 +72,7 @@ def create_job_dataframe_patch_s2(
         job = job[RDM_DEFAULT_COLUMNS]
 
         variables = {
-            "backend_name": backend.value,
+            "backend_name": "cdse",
             "out_prefix": "S2-L2A-10m",
             "out_extension": ".nc",
             "start_date": start_date,
@@ -148,7 +146,7 @@ def create_job_patch_s2(
 
     # Increase the memory of the jobs depending on the number of polygons to extract
     number_polygons = get_job_nb_polygons(row)
-    _log.debug("Number of polygons to extract %s", number_polygons)
+    pipeline_log.debug("Number of polygons to extract %s", number_polygons)
 
     # Set job options
     final_job_options = copy.deepcopy(DEFAULT_JOB_OPTIONS_PATCH_S2)

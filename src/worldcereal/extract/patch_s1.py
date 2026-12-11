@@ -1,4 +1,4 @@
-"""Extract S1 data using OpenEO-GFMAP package."""
+"""Extract S1 data using openEO."""
 
 import copy
 from datetime import datetime
@@ -8,13 +8,6 @@ import geojson
 import geopandas as gpd
 import openeo
 import pandas as pd
-from openeo_gfmap import (
-    Backend,
-    BackendContext,
-    BoundingBoxExtent,
-    TemporalContext,
-)
-from openeo_gfmap.utils.catalogue import s1_area_per_orbitstate_vvvh
 from tqdm import tqdm
 
 from worldcereal.openeo.preprocessing import (
@@ -22,6 +15,7 @@ from worldcereal.openeo.preprocessing import (
     raw_datacube_S1,
     spatially_filter_cube,
 )
+from worldcereal.openeo.s1_orbit import s1_area_per_orbitstate_vvvh
 from worldcereal.rdm_api.rdm_interaction import RDM_DEFAULT_COLUMNS
 
 from worldcereal.extract.utils import (  # isort: skip
@@ -42,7 +36,6 @@ DEFAULT_JOB_OPTIONS_PATCH_S1 = {
 
 
 def create_job_dataframe_patch_s1(
-    backend: Backend,
     split_jobs: List[gpd.GeoDataFrame],
 ) -> pd.DataFrame:
     """Create a dataframe from the split jobs, containing all the necessary information to run the job."""
@@ -89,9 +82,10 @@ def create_job_dataframe_patch_s1(
             )
 
         area_per_orbit = s1_area_per_orbitstate_vvvh(
-            backend=BackendContext(backend),
-            spatial_extent=BoundingBoxExtent(*geometry_bbox),
-            temporal_extent=TemporalContext(start_date, end_date),
+            spatial_extent=dict(
+                zip(("west", "south", "east", "north"), geometry_bbox), crs=4326
+            ),
+            temporal_extent=[start_date, end_date],
         )
         descending_area = area_per_orbit["DESCENDING"]["area"]
         ascending_area = area_per_orbit["ASCENDING"]["area"]
@@ -103,7 +97,7 @@ def create_job_dataframe_patch_s1(
         job = job[RDM_DEFAULT_COLUMNS]
 
         variables = {
-            "backend_name": backend.value,
+            "backend_name": "cdse",
             "out_prefix": "S1-SIGMA0-10m",
             "out_extension": ".nc",
             "start_date": start_date,

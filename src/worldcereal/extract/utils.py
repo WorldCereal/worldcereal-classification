@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 import geojson
 import geopandas as gpd
 import pandas as pd
-from openeo_gfmap.manager.job_splitters import load_s2_grid
 from shapely import Point
 
+from worldcereal.utils.s2_grid import load_s2_grid
 from worldcereal.utils.upload import OpenEOArtifactHelper
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ stream_handler.setFormatter(formatter)
 
 # Exclude the other loggers from other libraries
 class ManagerLoggerFilter(logging.Filter):
-    """Filter to only accept the OpenEO-GFMAP manager logs."""
+    """Filter to only accept the extraction pipeline logs."""
 
     def filter(self, record):
         return record.name in [pipeline_log.name]

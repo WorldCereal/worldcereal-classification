@@ -16,9 +16,8 @@ import os
 from dataclasses import dataclass
 
 import boto3
+import openeo
 from boto3.s3.transfer import TransferConfig
-from openeo_gfmap import Backend
-from openeo_gfmap.backend import BACKEND_CONNECTIONS
 
 
 @dataclass(frozen=True)
@@ -96,11 +95,14 @@ class AWSSTSCredentials:
     @classmethod
     def from_openeo_backend(cls, backend: str) -> AWSSTSCredentials:
         """
-        Takes an OpenEO backend identifier and returns temporary credentials to interact with S3
+        Takes an OpenEO backend identifier and returns temporary credentials to interact with S3.
+        Only CDSE is supported.
         """
+        from worldcereal.job import CDSE_BACKEND_URL
 
-        # Make a connection to the OpenEO backend
-        conn = BACKEND_CONNECTIONS[Backend[backend.upper()]]()
+        if backend.lower() != "cdse":
+            raise ValueError(f"Unsupported backend {backend!r}, only 'cdse' is supported.")
+        conn = openeo.connect(CDSE_BACKEND_URL).authenticate_oidc()
 
         auth_token = conn.auth.bearer.split("/")
         os.environ["AWS_ENDPOINT_URL_STS"] = cls.STS_ENDPOINT

@@ -1,4 +1,4 @@
-"""Extract S1, S2, METEO and DEM point data using OpenEO-GFMAP package."""
+"""Extract S1, S2, METEO and DEM point data using openEO."""
 
 import copy
 import os
@@ -16,7 +16,6 @@ import openeo
 import pandas as pd
 import pystac
 from loguru import logger
-from openeo_gfmap import Backend
 from pandas.core.dtypes.dtypes import CategoricalDtype
 from tqdm import tqdm
 
@@ -117,7 +116,7 @@ def generate_output_path_point_worldcereal(
 
 
 def create_job_dataframe_point_worldcereal(
-    backend: Backend, split_jobs: List[gpd.GeoDataFrame]
+    split_jobs: List[gpd.GeoDataFrame],
 ) -> pd.DataFrame:
     """Create a dataframe from the split jobs, containing all the necessary information to run the job."""
     rows = []
@@ -161,7 +160,7 @@ def create_job_dataframe_point_worldcereal(
         job["lon"] = job.geometry.x
 
         variables = {
-            "backend_name": backend.value,
+            "backend_name": "cdse",
             "out_prefix": "point-extraction",
             "out_extension": ".geoparquet",
             "start_date": start_date,
