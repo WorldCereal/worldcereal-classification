@@ -26,7 +26,7 @@ from matplotlib.figure import Figure
 from prometheo.finetune import Hyperparams
 from prometheo.finetune import _setup as _prometheo_setup
 from prometheo.predictors import NODATAVALUE, Predictors
-from prometheo.utils import device, seed_everything
+from prometheo.utils import DEFAULT_SEED, device, seed_everything
 from seaborn import heatmap
 from sklearn.metrics import classification_report, confusion_matrix
 from torch.optim import lr_scheduler
@@ -992,10 +992,8 @@ class SeasonalMultiTaskLoss(nn.Module):
         cropland_class_names: Optional[Sequence[str]] = None,
     ) -> None:
         super().__init__()
-        if not landcover_classes:
-            raise ValueError("landcover_classes cannot be empty for seasonal loss")
-        if not croptype_classes:
-            raise ValueError("croptype_classes cannot be empty for seasonal loss")
+        if not landcover_classes and not croptype_classes:
+            raise ValueError("Seasonal loss requires classes for at least one task")
 
         self.landcover_classes = landcover_classes
         self.croptype_classes = croptype_classes
@@ -1623,54 +1621,48 @@ def evaluate_finetuned_model(
                 target_batches.append(targets.flatten())
 
     if seasonal_mode:
-        landcover_df, landcover_cm, landcover_cm_norm = _compute_metrics_from_records(
-            seasonal_landcover_records, seasonal_landcover_classes
-        )
-        croptype_df, croptype_cm, croptype_cm_norm = _compute_metrics_from_records(
-            seasonal_croptype_records, seasonal_croptype_classes
-        )
-        _log_regional_metrics(
-            seasonal_landcover_records,
-            "landcover",
-            seasonal_landcover_classes,
-            cropland_class_names=cropland_class_names,
-        )
-        _log_regional_metrics(
-            seasonal_croptype_records, "croptype", seasonal_croptype_classes
-        )
-        if croptype_gate_rejections:
-            rejection_row = pd.DataFrame(
-                [
-                    {
-                        "class": "croptype_gate_rejections",
-                        "precision": np.nan,
-                        "recall": np.nan,
-                        "f1-score": np.nan,
-                        "support": croptype_gate_rejections,
-                    }
-                ]
+        results = {}
+        for task, records, classes in (
+            ("landcover", seasonal_landcover_records, seasonal_landcover_classes),
+            ("croptype", seasonal_croptype_records, seasonal_croptype_classes),
+        ):
+            if not classes:
+                continue
+            metrics, cm, cm_norm = _compute_metrics_from_records(records, classes)
+            _log_regional_metrics(
+                records,
+                task,
+                classes,
+                cropland_class_names=(
+                    cropland_class_names if task == "landcover" else None
+                ),
             )
-            croptype_df = pd.concat([croptype_df, rejection_row], ignore_index=True)
-
-        return {
-            "landcover": {
-                "results": landcover_df,
-                "cm": landcover_cm,
-                "cm_norm": landcover_cm_norm,
-                "classes": seasonal_landcover_classes,
-                "num_samples": len(seasonal_landcover_records),
-                "records": seasonal_landcover_records,
-            },
-            "croptype": {
-                "results": croptype_df,
-                "cm": croptype_cm,
-                "cm_norm": croptype_cm_norm,
-                "classes": seasonal_croptype_classes,
-                "num_samples": len(seasonal_croptype_records),
-                "gate_rejections": croptype_gate_rejections,
-                "records": seasonal_croptype_records,
-            },
-        }
+            extra = {}
+            if task == "croptype":
+                extra["gate_rejections"] = croptype_gate_rejections
+                if croptype_gate_rejections:
+                    rejection_row = pd.DataFrame(
+                        [
+                            {
+                                "class": "croptype_gate_rejections",
+                                "precision": np.nan,
+                                "recall": np.nan,
+                                "f1-score": np.nan,
+                                "support": croptype_gate_rejections,
+                            }
+                        ]
+                    )
+                    metrics = pd.concat([metrics, rejection_row], ignore_index=True)
+            results[task] = {
+                "results": metrics,
+                "cm": cm,
+                "cm_norm": cm_norm,
+                "classes": classes,
+                "num_samples": len(records),
+                "records": records,
+                **extra,
+            }
+        return results
 
     if time_explicit:
         all_preds_array = np.concatenate(pred_batches) if pred_batches else np.array([])
@@ -2059,12 +2051,12 @@ def summarize_seasonal_predictions(
         and str(landcover_labels[idx]) in landcover_classes
         and float(lc_weights[idx]) > lc_weight_threshold
     ]
+    _lats = _ensure_list(attrs.get("lat"), batch_size, fill=None)
+    _lons = _ensure_list(attrs.get("lon"), batch_size, fill=None)
+    _sample_ids = _ensure_list(attrs.get("sample_id"), batch_size, fill=None)
+    _ref_ids = _ensure_list(attrs.get("ref_id"), batch_size, fill=None)
+    _regions = _ensure_list(attrs.get("region"), batch_size, fill=None)
     if lc_probs is not None:
-        _lats = _ensure_list(attrs.get("lat"), batch_size, fill=None)
-        _lons = _ensure_list(attrs.get("lon"), batch_size, fill=None)
-        _sample_ids = _ensure_list(attrs.get("sample_id"), batch_size, fill=None)
-        _ref_ids = _ensure_list(attrs.get("ref_id"), batch_size, fill=None)
-        _regions = _ensure_list(attrs.get("region"), batch_size, fill=None)
         for sample_idx in landcover_indices:
             target_name = landcover_labels[sample_idx]
             probs = lc_probs[sample_idx]
@@ -2217,6 +2209,7 @@ def run_finetuning(
     ] = "mean_f1",
     regional_f1_min_support: int = 50,
     baseline_scores: Optional[Dict[str, float]] = None,
+    seed: int = DEFAULT_SEED,
 ):
     """Perform the training loop for fine-tuning a model.
 
@@ -2231,7 +2224,7 @@ def run_finetuning(
 
     output_dir = Path(output_dir)
     _prometheo_setup(output_dir, experiment_name, setup_logging)
-    seed_everything()
+    seed_everything(seed)
 
     train_loss = []
     val_loss = []
