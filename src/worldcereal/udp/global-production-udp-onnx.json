@@ -817,6 +817,9 @@
           "mask_cropland": {
             "from_parameter": "mask_cropland"
           },
+          "onnx_execution_mode": "sequential",
+          "onnx_inter_op_num_threads": 1,
+          "onnx_intra_op_num_threads":2,
           "majority_vote": false,
           "onnx_model_path": {
             "from_parameter": "onnx_model_path"
@@ -1244,7 +1247,7 @@
     "soft-errors": "true",
     "stac-version": "1.1",
     "derived-from-document-experimental": true,
-    "image-name": "registry.internal/staging/openeo-geotrellis-kube-python311:20261201-1499",
+    "image-name": "registry.internal/staging/openeo-geotrellis-kube-python311:20261223-1624",
     "concurrent_save_results": 3,
     "force-s3proxy": true,
     "etl_organization_id": 2059,
