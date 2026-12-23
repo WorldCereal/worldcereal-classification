@@ -1203,7 +1203,7 @@
     "concurrent_save_results": 3,
     "force-s3proxy": true,
     "spark-context-cleanup": "stop",
-    "image-name":"registry.internal/staging/openeo-geotrellis-kube-python311:20261222-1623"
+    "image-name":"registry.internal/staging/openeo-geotrellis-kube-python311:20261223-1624"
   },
   "parameters": [
     {
