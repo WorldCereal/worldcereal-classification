@@ -1241,7 +1241,7 @@
     "driver-memory": "8g",
     "driver-memoryOverhead": "3g",
     "executor-memory": "2000m",
-    "executor-memoryOverhead": "4500m",
+    "executor-memoryOverhead": "4200m",
     "executor-request-cores": "1500m",
     "python-memory": "disable",
     "soft-errors": "true",
