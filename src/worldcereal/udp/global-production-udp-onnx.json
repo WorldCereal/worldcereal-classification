@@ -817,6 +817,7 @@
           "mask_cropland": {
             "from_parameter": "mask_cropland"
           },
+          "batch_size": 256,
           "onnx_execution_mode": "sequential",
           "onnx_inter_op_num_threads": 1,
           "onnx_intra_op_num_threads":2,
